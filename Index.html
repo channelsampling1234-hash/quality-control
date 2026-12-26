@@ -1,24 +1,62 @@
 <!DOCTYPE html>
 <html lang="id">
 <head>
-  <base target="_top">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Aplikasi P5M & Checklist Tools — PT Ganda Alam Makmur">
+  <meta name="theme-color" content="#ffffff">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="PT GAM OMS">
   <title>Aplikasi P5M & Checklist Tools - PT Ganda Alam Makmur</title>
+
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="pwa-icon-192.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="pwa-icon-192.png">
 
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
 
   <!-- Localhost: CSS file langsung -->
   <link rel="stylesheet" href="style.css">
-  <!-- GAS: include CSS dari template -->
-  <?!= include('Style'); ?>
 </head>
 <body>
 
+  <section id="welcome-screen" class="welcome-screen" aria-label="Layar pembuka">
+    <div class="welcome-card">
+      <img src="logo_geologi.png" alt="Logo Geologi" class="welcome-logo">
+      <p class="welcome-eyebrow">OPERATIONS MANAGEMENT SYSTEM</p>
+      <h1>Selamat Datang</h1>
+      <p class="welcome-description">MPD-GEOLOGI</p>
+      <div id="login-role-picker" class="login-role-picker" hidden>
+        <p class="login-prompt">Masuk sebagai</p>
+        <div class="login-role-options">
+          <button type="button" class="login-role-option" data-login-role="admin"><i class="bi bi-shield-lock"></i><span>Admin</span><small>Akses pengelolaan sistem</small></button>
+          <button type="button" class="login-role-option" data-login-role="karyawan"><i class="bi bi-person-badge"></i><span>Karyawan</span><small>Akses operasional karyawan</small></button>
+        </div>
+      </div>
+      <form id="login-form" class="login-form" hidden autocomplete="on">
+        <button id="login-back" class="login-back" type="button"><i class="bi bi-arrow-left"></i> Ganti jenis akun</button>
+        <p id="login-role-title" class="login-prompt"></p>
+        <label for="login-username">Username</label>
+        <input id="login-username" name="username" autocomplete="username" required>
+        <select id="login-employee-username" name="employee_username" autocomplete="username" hidden>
+          <option value="">Memuat daftar username…</option>
+        </select>
+        <label for="login-password">Password</label>
+        <input id="login-password" name="password" type="password" autocomplete="current-password" required>
+        <button id="login-submit" type="submit" class="welcome-enter"><i class="bi bi-box-arrow-in-right"></i> Masuk ke Sistem</button>
+        <p id="login-message" class="login-message" role="status"></p>
+      </form>
+      <button id="welcome-enter" type="button" class="welcome-enter"><i class="bi bi-box-arrow-in-right"></i> Masuk ke Sistem</button>
+    </div>
+  </section>
   <!-- ====== TOP HEADER BAR ====== -->
   <header class="top-header">
+    <button id="mobile-nav-toggle" class="mobile-menu-toggle" type="button" aria-label="Buka menu navigasi" aria-controls="main-sidebar" aria-expanded="false">
+      <i class="bi bi-list" aria-hidden="true"></i>
+    </button>
     <img
       src="logo_ptgam.png"
       onerror="this.src='https://drive.google.com/thumbnail?id=1JCi_PDq90LVUBBYmgXMtRBIR9HeVqGk4&sz=w1000'"
@@ -29,15 +67,24 @@
     <span class="top-header-title">PT Ganda Alam Makmur</span>
     <div class="top-header-divider"></div>
     <span class="top-header-sub">Operations Management System</span>
+    <button id="pwa_install_button" class="pwa-install-button" type="button" aria-label="Pasang aplikasi" hidden>
+      <i class="bi bi-download" aria-hidden="true"></i><span>Pasang</span>
+    </button>
     <div class="top-header-dot" style="margin-left:auto;"></div>
-    <span class="top-header-status">LIVE</span>
+    <button id="offline_sync_status" class="offline-sync-status" type="button" aria-live="polite" title="Status koneksi dan antrean sinkronisasi">
+      <i class="bi bi-cloud-check" aria-hidden="true"></i><span id="offline_sync_label">Online</span>
+    </button>
+    <span id="current-user-badge" class="current-user-badge" hidden></span>
+    <button id="change-password-button" class="change-password-button" type="button" hidden aria-label="Ganti Password" title="Ganti Password"><i class="bi bi-key"></i><span>Ganti Password</span></button>
+    <button id="logout-button" class="logout-button" type="button" hidden aria-label="Keluar dari akun"><i class="bi bi-box-arrow-right"></i><span>Keluar</span></button>
   </header>
+  <div id="mobile-nav-backdrop" class="mobile-nav-backdrop" aria-hidden="true"></div>
 
   <!-- ====== APP WRAPPER ====== -->
   <div class="app-wrapper">
 
     <!-- ====== SIDEBAR ====== -->
-    <aside class="sidebar">
+    <aside class="sidebar" id="main-sidebar" aria-label="Menu utama">
       <span class="sidebar-section-label">Navigation</span>
 
       <button
@@ -64,6 +111,37 @@
         Checklist Tools
       </button>
 
+      <button
+        class="nav-item"
+        id="stok-gudang-menu"
+        type="button"
+        data-bs-toggle="collapse"
+        data-bs-target="#stok-gudang-submenu"
+        aria-expanded="true"
+        aria-controls="stok-gudang-submenu"
+      >
+        <i class="bi bi-box-seam"></i>
+        Stok Gudang
+        <i class="bi bi-chevron-down ms-auto" style="font-size:.72rem;width:auto;"></i>
+      </button>
+      <div class="collapse show" id="stok-gudang-submenu">
+        <button class="nav-item stok-submenu-item" id="stok-dashboard-tab" data-bs-toggle="pill" data-bs-target="#stok-gudang" data-stok-view="dashboard" type="button" role="tab" style="padding-left:28px;font-size:.76rem;">
+          <i class="bi bi-speedometer2"></i> Dashboard
+        </button>
+        <button class="nav-item stok-submenu-item" id="stok-input-tab" data-bs-toggle="pill" data-bs-target="#stok-gudang" data-stok-view="input" type="button" role="tab" style="padding-left:28px;font-size:.76rem;">
+          <i class="bi bi-pencil-square"></i> Input
+        </button>
+        <button class="nav-item stok-submenu-item" id="stok-in-tab" data-bs-toggle="pill" data-bs-target="#stok-gudang" data-stok-view="in" type="button" role="tab" style="padding-left:28px;font-size:.76rem;">
+          <i class="bi bi-box-arrow-in-down"></i> Barang Masuk (IN)
+        </button>
+        <button class="nav-item stok-submenu-item" id="stok-out-tab" data-bs-toggle="pill" data-bs-target="#stok-gudang" data-stok-view="out" type="button" role="tab" style="padding-left:28px;font-size:.76rem;">
+          <i class="bi bi-box-arrow-up-right"></i> Barang Keluar (OUT)
+        </button>
+        <button class="nav-item stok-submenu-item" id="stok-report-tab" data-bs-toggle="pill" data-bs-target="#stok-gudang" data-stok-view="report" type="button" role="tab" style="padding-left:28px;font-size:.76rem;">
+          <i class="bi bi-file-earmark-bar-graph"></i> Report
+        </button>
+      </div>
+
       <div style="height:1px;background:var(--gold-border);margin:12px 0;"></div>
       <span class="sidebar-section-label">Laporan</span>
 
@@ -79,6 +157,42 @@
         Data P5M
       </button>
 
+      <button
+        class="nav-item"
+        id="datachecklist-tab"
+        data-bs-toggle="pill"
+        data-bs-target="#datachecklist"
+        type="button"
+        role="tab"
+      >
+        <i class="bi bi-clipboard-check"></i>
+        Data Checklist Tools
+      </button>
+
+      <div class="admin-nav-group" data-admin-only hidden>
+        <div style="height:1px;background:var(--gold-border);margin:12px 0;"></div>
+        <span class="sidebar-section-label">Pengelolaan</span>
+        <button class="nav-item" id="employees-tab" data-bs-toggle="pill" data-bs-target="#employees" type="button" role="tab">
+          <i class="bi bi-person-plus"></i>
+          Tambah Karyawan
+        </button>
+        <button class="nav-item" id="goods-master-tab" data-bs-toggle="pill" data-bs-target="#goods-master" type="button" role="tab">
+          <i class="bi bi-box-seam"></i>
+          Tambah Barang
+        </button>
+        <button class="nav-item" id="account-password-tab" data-bs-toggle="pill" data-bs-target="#account-password" type="button" role="tab">
+          <i class="bi bi-key"></i>
+          Reset Password
+        </button>
+      </div>
+
+      <div id="sidebar-mobile-footer" class="sidebar-mobile-footer" hidden>
+        <div class="sidebar-mobile-footer-divider"></div>
+        <button id="mobile-logout-button" class="sidebar-mobile-logout" type="button">
+          <i class="bi bi-box-arrow-right" aria-hidden="true"></i><span>Keluar</span>
+        </button>
+      </div>
+
       <!-- Watermark -->
       <img
         src="logo_watermark.png"
@@ -90,12 +204,6 @@
 
     <!-- ====== MAIN CONTENT ====== -->
     <main class="main-content">
-
-      <!-- ENV Banner (localhost only) -->
-      <div id="env-banner" class="env-banner">
-        <i class="bi bi-pc-display"></i>
-        <strong>Mode Localhost</strong> &mdash; Data disimpan ke <code>Supabase</code>, tidak terhubung ke Google Apps Script.
-      </div>
 
       <!-- Tab Content -->
       <div class="tab-content" id="mainTabContent">
@@ -130,15 +238,20 @@
                   <div class="form-section-label"><i class="bi bi-calendar3 me-1"></i>Informasi Dasar</div>
 
                   <div class="mb-3">
-                    <label class="form-label-premium">Tanggal</label>
-                    <input type="date" class="form-control-premium" id="p5m_tanggal" required>
+                    <label class="form-label-premium" for="p5m_tanggal">Tanggal <span style="color:#b23b2d;">*</span></label>
+                    <div class="date-full-input">
+                      <span id="p5m_tanggal_lengkap" class="date-full-value" aria-live="polite"></span>
+                      <i class="bi bi-calendar3 date-full-icon" aria-hidden="true"></i>
+                      <input type="date" lang="id-ID" class="date-native-input" id="p5m_tanggal" aria-label="Pilih tanggal absensi P5M" required>
+                    </div>
                   </div>
 
                   <div class="mb-3">
-                    <label class="form-label-premium">Nama Karyawan</label>
+                    <label class="form-label-premium">Nama Karyawan <span style="color:#b23b2d;">*</span></label>
                     <select class="form-select-premium form-control-premium" id="p5m_nama" required onchange="onSelectKaryawanP5M()">
                       <option value="">— Pilih Karyawan —</option>
                     </select>
+                    <small id="p5m_identity_notice" class="identity-autofill-notice" hidden></small>
                   </div>
 
                   <div class="row g-3 mb-3">
@@ -160,7 +273,7 @@
                     <div class="form-section-label" style="color:var(--emerald);"><i class="bi bi-journal-text me-1"></i>Materi & Dokumentasi <span style="font-size:0.6rem;opacity:0.7;margin-left:6px;">KHUSUS FOREMAN</span></div>
 
                     <div class="mb-3">
-                      <label class="form-label-premium">Materi P5M</label>
+                      <label class="form-label-premium">Materi P5M <span style="color:#b23b2d;">*</span></label>
                       <textarea class="form-control-premium" id="p5m_materi" rows="2" placeholder="Masukkan topik / materi pembicaraan..."></textarea>
                     </div>
 
@@ -168,9 +281,9 @@
                     <div class="mb-3">
                       <label class="form-label-premium">
                         <i class="bi bi-camera me-1" style="color:var(--emerald);"></i>Foto Dokumentasi
-                        <span style="font-size:0.6rem;opacity:0.7;margin-left:6px;">Maks. 5 foto</span>
+                        <span style="font-size:0.6rem;opacity:0.7;margin-left:6px;">Wajib untuk Foreman · maks. 5 foto</span>
                       </label>
-                      <div id="foto_drop_zone" onclick="document.getElementById('p5m_foto_input').click()" style="border:2px dashed var(--gold-border);border-radius:var(--radius-md);padding:20px;text-align:center;cursor:pointer;background:rgba(4,9,10,0.5);transition:var(--transition);" onmouseover="this.style.borderColor='var(--gold)'" onmouseout="this.style.borderColor='var(--gold-border)'">
+                      <div id="foto_drop_zone" onclick="document.getElementById('p5m_foto_input').click()" style="border:2px dashed var(--gold-border);border-radius:var(--radius-md);padding:20px;text-align:center;cursor:pointer;background:#F8FAF9;transition:var(--transition);" onmouseover="this.style.borderColor='var(--gold)'" onmouseout="this.style.borderColor='var(--gold-border)'">
                         <i class="bi bi-cloud-upload" style="font-size:1.6rem;color:var(--gold-border);display:block;margin-bottom:8px;"></i>
                         <span style="font-family:'Outfit',sans-serif;font-size:0.75rem;color:var(--text-muted);">Klik untuk pilih foto / ambil kamera</span>
                       </div>
@@ -187,21 +300,23 @@
                   <div class="form-section-label"><i class="bi bi-heart-pulse me-1"></i>Kondisi Kesehatan</div>
 
                   <div class="mb-3">
-                    <label class="form-label-premium">Jam Tidur Semalam</label>
-                    <input type="number" step="0.5" class="form-control-premium" id="p5m_jamTidur" required placeholder="Contoh: 7">
+                    <label class="form-label-premium">Jam Tidur Semalam <span style="color:#b23b2d;">*</span></label>
+                    <input type="number" step="0.5" min="0" max="24" class="form-control-premium" id="p5m_jamTidur" required placeholder="Contoh: 7">
                   </div>
 
                   <div class="mb-3">
-                    <label class="form-label-premium">Status Kesehatan</label>
+                    <label class="form-label-premium">Status Kesehatan <span style="color:#b23b2d;">*</span></label>
                     <select class="form-select-premium form-control-premium" id="p5m_statusKesehatan" required onchange="toggleHealthNote()">
+                      <option value="" selected disabled>— Pilih status kesehatan —</option>
                       <option value="Fit">Fit / Sehat</option>
                       <option value="Kurang Fit">Kurang Fit / Sakit</option>
                     </select>
                   </div>
 
                   <div class="mb-3">
-                    <label class="form-label-premium">Konsumsi Obat</label>
+                    <label class="form-label-premium">Konsumsi Obat <span style="color:#b23b2d;">*</span></label>
                     <select class="form-select-premium form-control-premium" id="p5m_isKonsumsiObat" required onchange="toggleObatNote()">
+                      <option value="" selected disabled>— Pilih konsumsi obat —</option>
                       <option value="Tidak">Tidak</option>
                       <option value="Ya">Ya</option>
                     </select>
@@ -210,11 +325,11 @@
                   <!-- Rincian Obat / Keluhan -->
                   <div class="d-none" id="group_keluhan">
                     <div class="mb-3 field-warning">
-                      <label class="form-label-premium">Rincian Obat / Keluhan</label>
+                      <label class="form-label-premium">Rincian Obat / Keluhan <span style="color:#b23b2d;">*</span></label>
                       <input type="text" class="form-control-premium" id="p5m_rincianObat" placeholder="Nama obat yang dikonsumsi / keluhan">
                     </div>
                     <div class="mb-3 field-warning">
-                      <label class="form-label-premium">Tindakan Pengawas</label>
+                      <label class="form-label-premium">Tindakan Pengawas <span style="color:#b23b2d;">*</span></label>
                       <input type="text" class="form-control-premium" id="p5m_tindakanPengawas" placeholder="Tindakan / Istirahat / Rujukan">
                     </div>
                   </div>
@@ -225,12 +340,12 @@
                   <div class="form-section-label"><i class="bi bi-pen me-1"></i>Catatan & Tanda Tangan</div>
 
                   <div class="mb-3">
-                    <label class="form-label-premium">Catatan Tambahan</label>
+                    <label class="form-label-premium">Catatan Tambahan <span style="font-size:0.65rem;color:var(--text-muted);font-weight:500;">(opsional)</span></label>
                     <textarea class="form-control-premium" id="p5m_catatan" rows="2" placeholder="Opsional..."></textarea>
                   </div>
 
                   <div class="mb-4">
-                    <label class="form-label-premium">Tanda Tangan Digital</label>
+                    <label class="form-label-premium">Tanda Tangan Digital <span style="color:#b23b2d;">*</span></label>
                     <div class="signature-wrapper">
                       <canvas id="pad_p5m" class="signature-pad"></canvas>
                       <div class="signature-hint">Tanda tangan di sini</div>
@@ -254,7 +369,7 @@
         <div class="tab-pane fade" id="checklist" role="tabpanel">
 
           <div class="page-title">Form Input</div>
-          <div class="page-subtitle">Checklist Tools & APD</div>
+          <div class="page-subtitle">Checklist Tools</div>
 
           <div class="card-premium">
             <div class="card-header-premium">
@@ -277,13 +392,21 @@
                   <div class="form-section-label"><i class="bi bi-calendar3 me-1"></i>Informasi Pemeriksaan</div>
 
                   <div class="mb-3">
-                    <label class="form-label-premium">Tanggal</label>
-                    <input type="date" class="form-control-premium" id="chk_tanggal" required>
+                    <label class="form-label-premium" for="chk_tanggal">Tanggal</label>
+                    <div class="date-full-input">
+                      <span id="chk_tanggal_lengkap" class="date-full-value" aria-live="polite"></span>
+                      <i class="bi bi-calendar3 date-full-icon" aria-hidden="true"></i>
+                      <input type="date" lang="id-ID" class="date-native-input" id="chk_tanggal" aria-label="Pilih tanggal pemeriksaan checklist" required>
+                    </div>
                   </div>
 
                   <div class="mb-3">
                     <label class="form-label-premium">Area Kerja / Unit</label>
-                    <input type="text" class="form-control-premium" id="chk_area" required placeholder="Contoh: Workshop / Pit A">
+                    <select class="form-select-premium form-control-premium" id="chk_area" required>
+                      <option value="">— Pilih Area Kerja —</option>
+                      <option value="Pit Utara">Pit Utara</option>
+                      <option value="Pit Selatan">Pit Selatan</option>
+                    </select>
                   </div>
 
                   <div class="mb-3">
@@ -291,11 +414,15 @@
                     <select class="form-select-premium form-control-premium" id="chk_nama" required onchange="onSelectKaryawanChecklist()">
                       <option value="">— Pilih Karyawan —</option>
                     </select>
+                    <small id="chk_identity_notice" class="identity-autofill-notice" hidden></small>
                   </div>
 
                   <div class="mb-3">
-                    <label class="form-label-premium">NIK</label>
-                    <input type="text" class="form-control-premium" id="chk_nik" readonly>
+                    <label class="form-label-premium">NIK & Jabatan</label>
+                    <div class="row g-3">
+                      <div class="col-6"><input type="text" class="form-control-premium" id="chk_nik" readonly placeholder="Otomatis dari master karyawan"></div>
+                      <div class="col-6"><input type="text" class="form-control-premium" id="chk_jabatan" readonly placeholder="Jabatan"></div>
+                    </div>
                   </div>
                 </div>
 
@@ -347,18 +474,38 @@
           <div class="page-subtitle">Data P5M Tersimpan</div>
 
           <!-- Filter Bar -->
-          <div class="card-premium mb-4" style="padding:16px 20px;">
+          <div class="card-premium mb-4" id="datap5m_filter_card" style="padding:16px 20px;">
             <div class="d-flex align-items-end gap-3 flex-wrap">
-              <div>
-                <label class="form-label-premium mb-1">Dari Tanggal</label>
-                <input type="date" class="form-control-premium" id="filter_dari" style="width:160px;">
-              </div>
-              <div>
-                <label class="form-label-premium mb-1">Sampai Tanggal</label>
-                <input type="date" class="form-control-premium" id="filter_sampai" style="width:160px;">
+              <div class="p5m-range-control">
+                <div class="form-label-premium mb-1">Rentang Tanggal</div>
+                <div class="p5m-range-picker" id="p5m_range_picker">
+                  <button class="p5m-range-summary" id="p5m_range_summary" type="button" aria-label="Pilih rentang tanggal P5M" aria-haspopup="dialog" aria-expanded="false" aria-controls="p5m_calendar_popover">
+                    <i class="bi bi-calendar3" aria-hidden="true"></i>
+                    <span id="p5m_range_text">Pilih rentang tanggal</span>
+                    <i class="bi bi-chevron-down p5m-range-chevron" aria-hidden="true"></i>
+                  </button>
+                  <div class="p5m-range-popover" id="p5m_calendar_popover" role="dialog" aria-label="Kalender rentang tanggal" hidden>
+                    <div class="p5m-calendar-header">
+                      <button type="button" id="p5m_calendar_prev" aria-label="Bulan sebelumnya"><i class="bi bi-chevron-left"></i></button>
+                      <strong id="p5m_calendar_month"></strong>
+                      <button type="button" id="p5m_calendar_next" aria-label="Bulan berikutnya"><i class="bi bi-chevron-right"></i></button>
+                    </div>
+                    <div class="p5m-calendar-weekdays" aria-hidden="true"><span>Sen</span><span>Sel</span><span>Rab</span><span>Kam</span><span>Jum</span><span>Sab</span><span>Min</span></div>
+                    <div class="p5m-calendar-days" id="p5m_calendar_days"></div>
+                    <div class="p5m-calendar-footer">
+                      <span id="p5m_calendar_hint" aria-live="polite">Pilih tanggal awal</span>
+                      <button type="button" id="p5m_calendar_clear">Hapus rentang</button>
+                    </div>
+                  </div>
+                  <input type="hidden" id="filter_dari">
+                  <input type="hidden" id="filter_sampai">
+                </div>
               </div>
               <button onclick="loadDataP5M()" class="btn-submit-premium btn-p5m-premium" style="width:auto;padding:10px 24px;margin-top:0;">
                 <i class="bi bi-search me-2"></i>Tampilkan Data
+              </button>
+              <button onclick="downloadP5MReportPDF()" class="btn-submit-premium btn-p5m-premium" style="width:auto;padding:10px 20px;margin-top:0;">
+                <i class="bi bi-printer me-2"></i>Cetak PDF
               </button>
             </div>
           </div>
@@ -404,10 +551,383 @@
 
         </div><!-- /tab Data P5M -->
 
+        <!-- ====== TAB 4: LAPORAN CHECKLIST TOOLS ====== -->
+        <div class="tab-pane fade" id="datachecklist" role="tabpanel">
+          <div class="page-title">Laporan</div>
+          <div class="page-subtitle">Data Checklist Tools Tersimpan</div>
+
+          <div class="card-premium mb-4" id="datachecklist_filter_card" style="padding:16px 20px;">
+            <div class="d-flex align-items-end gap-3 flex-wrap">
+              <div class="p5m-range-control">
+                <div class="form-label-premium mb-1">Rentang Tanggal</div>
+                <div class="p5m-range-picker" id="checklist_range_picker">
+                  <button class="p5m-range-summary" id="checklist_range_summary" type="button" aria-label="Pilih rentang tanggal checklist" aria-haspopup="dialog" aria-expanded="false" aria-controls="checklist_calendar_popover">
+                    <i class="bi bi-calendar3" aria-hidden="true"></i>
+                    <span id="checklist_range_text">Pilih rentang tanggal</span>
+                    <i class="bi bi-chevron-down p5m-range-chevron" aria-hidden="true"></i>
+                  </button>
+                  <div class="p5m-range-popover" id="checklist_calendar_popover" role="dialog" aria-label="Kalender rentang tanggal checklist" hidden>
+                    <div class="p5m-calendar-header">
+                      <button type="button" id="checklist_calendar_prev" aria-label="Bulan sebelumnya"><i class="bi bi-chevron-left"></i></button>
+                      <strong id="checklist_calendar_month"></strong>
+                      <button type="button" id="checklist_calendar_next" aria-label="Bulan berikutnya"><i class="bi bi-chevron-right"></i></button>
+                    </div>
+                    <div class="p5m-calendar-weekdays" aria-hidden="true"><span>Sen</span><span>Sel</span><span>Rab</span><span>Kam</span><span>Jum</span><span>Sab</span><span>Min</span></div>
+                    <div class="p5m-calendar-days" id="checklist_calendar_days"></div>
+                    <div class="p5m-calendar-footer">
+                      <span id="checklist_calendar_hint" aria-live="polite">Pilih tanggal awal</span>
+                      <button type="button" id="checklist_calendar_clear">Hapus rentang</button>
+                    </div>
+                  </div>
+                  <input type="hidden" id="filter_checklist_dari">
+                  <input type="hidden" id="filter_checklist_sampai">
+                </div>
+              </div>
+              <button onclick="loadDataChecklist()" class="btn-submit-premium btn-p5m-premium" style="width:auto;padding:10px 24px;margin-top:0;">
+                <i class="bi bi-search me-2"></i>Tampilkan Data
+              </button>
+              <button onclick="downloadChecklistReportPDF()" class="btn-submit-premium btn-p5m-premium" style="width:auto;padding:10px 20px;margin-top:0;">
+                <i class="bi bi-printer me-2"></i>Cetak PDF
+              </button>
+            </div>
+          </div>
+
+          <div class="card-premium">
+            <div class="card-header-premium">
+              <div class="card-header-left">
+                <i class="bi bi-clipboard-check" style="color:var(--gold);font-size:1rem;"></i>
+                <span class="card-header-title">Rekap Checklist Tools</span>
+              </div>
+              <span id="datachecklist_count" class="badge-premium">— data</span>
+            </div>
+            <div class="card-body-premium" style="padding:0;">
+              <div id="datachecklist_loading" style="display:none;" class="tools-loading py-5">
+                <div class="spinner-border spinner-border-sm" style="color:var(--gold);"></div>
+                Memuat data checklist...
+              </div>
+              <div id="datachecklist_empty" style="display:none;padding:40px;text-align:center;color:var(--text-muted);font-size:0.82rem;font-family:'Outfit',sans-serif;letter-spacing:0.06em;">
+                <i class="bi bi-inbox" style="font-size:2rem;display:block;margin-bottom:10px;color:var(--gold-border);"></i>
+                Belum ada data checklist ditemukan.
+              </div>
+              <div class="table-responsive" id="datachecklist_table_wrapper" style="display:none;">
+                <table class="table-data-p5m w-100" id="datachecklist_table">
+                  <thead><tr><th>No</th><th>Tanggal</th><th>Area / Unit</th><th>Nama Pemeriksa</th><th>NIK</th><th>Jabatan</th><th>Tools</th><th>Aksi</th></tr></thead>
+                  <tbody id="datachecklist_tbody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div><!-- /tab Laporan Checklist Tools -->
+
+
+        <!-- ====== TAB: STOK GUDANG ====== -->
+        <div class="tab-pane fade" id="stok-gudang" role="tabpanel">
+          <div class="page-title">Stok Gudang</div>
+          <div class="page-subtitle">Dashboard, transaksi masuk/keluar, dan laporan stok</div>
+
+          <div id="stok_filter_bar" class="card-premium mb-4" style="padding:16px 20px;">
+            <div class="d-flex align-items-end gap-3 flex-wrap">
+              <div id="stok_dashboard_date_controls" style="display:none;">
+                <div class="form-label-premium mb-1">Rentang Tanggal</div>
+                <div class="p5m-range-picker stok-dashboard-range-picker" id="stok_dashboard_range_picker">
+                  <button class="p5m-range-summary" id="stok_dashboard_range_summary" type="button" aria-label="Pilih rentang tanggal dashboard stok" aria-haspopup="dialog" aria-expanded="false" aria-controls="stok_dashboard_calendar_popover">
+                    <i class="bi bi-calendar3" aria-hidden="true"></i>
+                    <span id="stok_dashboard_range_text">Pilih rentang tanggal</span>
+                    <i class="bi bi-chevron-down p5m-range-chevron" aria-hidden="true"></i>
+                  </button>
+                  <div class="p5m-range-popover" id="stok_dashboard_calendar_popover" role="dialog" aria-label="Kalender rentang tanggal dashboard stok" hidden>
+                    <div class="p5m-calendar-header">
+                      <button type="button" id="stok_dashboard_calendar_prev" aria-label="Bulan sebelumnya"><i class="bi bi-chevron-left"></i></button>
+                      <strong id="stok_dashboard_calendar_month"></strong>
+                      <button type="button" id="stok_dashboard_calendar_next" aria-label="Bulan berikutnya"><i class="bi bi-chevron-right"></i></button>
+                    </div>
+                    <div class="p5m-calendar-weekdays" aria-hidden="true"><span>Sen</span><span>Sel</span><span>Rab</span><span>Kam</span><span>Jum</span><span>Sab</span><span>Min</span></div>
+                    <div class="p5m-calendar-days" id="stok_dashboard_calendar_days"></div>
+                    <div class="p5m-calendar-footer">
+                      <span id="stok_dashboard_calendar_hint" aria-live="polite">Pilih tanggal awal</span>
+                      <button type="button" id="stok_dashboard_calendar_clear">Hapus rentang</button>
+                    </div>
+                  </div>
+                  <input type="hidden" id="stok_dashboard_dari">
+                  <input type="hidden" id="stok_dashboard_sampai">
+                </div>
+              </div>
+              <div id="stok_month_period_control">
+                <label id="stok_filter_period_label" class="form-label-premium mb-1" for="filter_stok_bulan">Periode</label>
+                <input type="month" class="form-control-premium" id="filter_stok_bulan" style="width:190px;">
+              </div>
+              <button id="stok_filter_submit" onclick="loadStokGudangReport()" class="btn-submit-premium btn-p5m-premium" style="width:auto;padding:10px 24px;margin-top:0;">
+                <i class="bi bi-search me-2"></i>Tampilkan Data
+              </button>
+            </div>
+          </div>
+
+          <div id="stok_dashboard_content" class="card-premium mb-4">
+            <div class="card-header-premium">
+              <div class="card-header-left"><i class="bi bi-bar-chart-line" style="color:var(--gold);"></i><span class="card-header-title">Dashboard Pemakaian Barang</span></div>
+              <span id="stok_usage_item_count" class="badge-premium">0 barang dipakai</span>
+            </div>
+            <div class="card-body-premium">
+              <p style="color:var(--text-secondary);margin:0 0 16px;">Pantau pemakaian, arus barang masuk/keluar, serta aktivitas transaksi harian pada periode yang dipilih.</p>
+              <div class="stok-dashboard-kpi-strip mb-4">
+                <div class="stok-dashboard-kpi-item is-out">
+                  <div class="stok-dashboard-kpi-label"><i class="bi bi-arrow-up-right-circle" aria-hidden="true"></i><span>Transaksi keluar</span></div>
+                  <div id="stok_usage_tx_count" class="stok-dashboard-kpi-value">0</div>
+                </div>
+                <div class="stok-dashboard-kpi-item is-in">
+                  <div class="stok-dashboard-kpi-label"><i class="bi bi-arrow-down-left-circle" aria-hidden="true"></i><span>Transaksi masuk</span></div>
+                  <div id="stok_usage_in_tx_count" class="stok-dashboard-kpi-value">0</div>
+                </div>
+              </div>
+              <div id="stok_usage_charts" class="row g-3"></div>
+              <div id="stok_additional_charts" class="row g-3 mt-1"></div>
+            </div>
+          </div>
+
+          <div id="stok_loading" style="display:none;" class="tools-loading py-4">
+            <div class="spinner-border spinner-border-sm" style="color:var(--gold);"></div> Memuat data stok...
+          </div>
+          <div id="stok_empty" class="card-premium mb-4" style="display:none;padding:20px;text-align:center;color:var(--text-muted);">
+            Belum ada transaksi gudang pada periode ini.
+          </div>
+
+          <div id="stok_admin_content" style="display:none;">
+            <div class="card-premium mb-4">
+              <div class="card-header-premium">
+                <div class="card-header-left"><i class="bi bi-box-arrow-in-down" style="color:var(--gold);font-size:1rem;"></i><span class="card-header-title">Input Transaksi Gudang</span></div>
+                <div style="display:flex;align-items:center;gap:8px;">
+                  <button type="button" class="btn-date-picker" style="width:auto;padding:7px 11px;gap:6px;" onclick="openStokQrLabels()"><i class="bi bi-qr-code"></i><span style="font-size:.7rem;">Cetak Label QR</span></button>
+                  <span class="badge-premium">Admin</span>
+                </div>
+              </div>
+              <div class="card-body-premium">
+                <form id="formStokGudang">
+                  <div class="row g-3">
+                    <div class="col-md-3">
+                      <label class="form-label-premium" for="stok_tanggal">Tanggal</label>
+                      <div style="display:flex;align-items:center;gap:5px;">
+                        <input type="date" lang="id-ID" class="form-control-premium" id="stok_tanggal" required>
+                        <button type="button" class="btn-date-picker" title="Pilih tanggal" aria-label="Buka kalender tanggal transaksi" onclick="openDatePicker('stok_tanggal')"><i class="bi bi-calendar3"></i></button>
+                      </div>
+                    </div>
+                    <div class="col-md-3">
+                      <label class="form-label-premium">Jenis Transaksi</label>
+                      <select class="form-select-premium form-control-premium" id="stok_jenis" required>
+                        <option value="">— Pilih transaksi —</option><option value="Masuk">Barang Masuk</option><option value="Keluar">Barang Keluar</option>
+                      </select>
+                    </div>
+                    <div class="col-md-3">
+                      <label class="form-label-premium">Nama Barang</label>
+                      <div style="display:flex;align-items:center;gap:6px;">
+                        <select class="form-select-premium form-control-premium" id="stok_nama_barang" required><option value="">Memuat daftar barang...</option></select>
+                        <button type="button" class="btn-date-picker" title="Scan QR barang" aria-label="Scan QR barang dengan kamera" onclick="startStokQrScanner()"><i class="bi bi-camera"></i></button>
+                      </div>
+                      <small id="stok_master_opening_stock" class="form-text" style="display:block;margin-top:5px;color:var(--text-muted);font-size:.68rem;">Stok awal akan dimuat dari master barang.</small>
+                    </div>
+                    <div class="col-md-3"><label class="form-label-premium">Kode Barang</label><input type="text" class="form-control-premium" id="stok_kode_barang" readonly required placeholder="Otomatis dari nama barang"></div>
+                    <div class="col-md-3">
+                      <label class="form-label-premium">Nama Pengisi</label>
+                      <input type="text" class="form-control-premium" id="stok_nama_pengisi" required readonly placeholder="Otomatis dari akun login" autocomplete="off">
+                    </div>
+                    <div class="col-md-3"><label class="form-label-premium">Jumlah</label><input type="number" class="form-control-premium" id="stok_jumlah" min="1" step="1" inputmode="numeric" required placeholder="Contoh: 10"></div>
+                    <div class="col-md-3"><label class="form-label-premium">Satuan</label><input type="text" class="form-control-premium" id="stok_satuan" maxlength="30" required readonly placeholder="Otomatis dari nama barang"></div>
+                    <div class="col-md-3"><label class="form-label-premium">Keterangan</label><input type="text" class="form-control-premium" id="stok_keterangan" maxlength="250" placeholder="Opsional; untuk stok awal tulis ‘Stok Awal’"></div>
+                  </div>
+                  <button type="submit" class="btn-submit-premium btn-p5m-premium mt-4" id="btnSubmitStok"><i class="bi bi-save me-2"></i>Simpan Transaksi</button>
+                </form>
+              </div>
+            </div>
+          </div>
+
+          <div id="stok_in_content" class="card-premium mb-4" style="display:none;">
+            <div class="card-header-premium"><div class="card-header-left"><i class="bi bi-box-arrow-in-down" style="color:var(--emerald);"></i><span class="card-header-title">Daftar Barang Masuk</span></div><div class="stok-summary-header-actions"><button type="button" onclick="downloadStokMovementPDF('masuk')" aria-label="Unduh barang masuk PDF" title="Unduh PDF"><i class="bi bi-file-earmark-pdf"></i><span>PDF</span></button><button type="button" onclick="downloadStokMovementExcel('masuk')" aria-label="Unduh barang masuk Excel" title="Unduh Excel"><i class="bi bi-file-earmark-excel"></i><span>Excel</span></button><span id="stok_in_period_badge" class="badge-premium">—</span></div></div>
+            <div class="table-responsive"><table class="table-data-p5m w-100"><thead><tr><th>No</th><th>Tanggal</th><th>Kode</th><th>Nama Barang</th><th>Jumlah</th><th>Satuan</th><th>Nama Pengisi</th><th>Keterangan</th><th>Aksi</th></tr></thead><tbody id="stok_in_tbody"></tbody></table></div>
+          </div>
+
+          <div id="stok_out_content" class="card-premium mb-4" style="display:none;">
+            <div class="card-header-premium"><div class="card-header-left"><i class="bi bi-box-arrow-up-right" style="color:#F08060;"></i><span class="card-header-title">Daftar Barang Keluar</span></div><div class="stok-summary-header-actions"><button type="button" onclick="downloadStokMovementPDF('keluar')" aria-label="Unduh barang keluar PDF" title="Unduh PDF"><i class="bi bi-file-earmark-pdf"></i><span>PDF</span></button><button type="button" onclick="downloadStokMovementExcel('keluar')" aria-label="Unduh barang keluar Excel" title="Unduh Excel"><i class="bi bi-file-earmark-excel"></i><span>Excel</span></button><span id="stok_out_period_badge" class="badge-premium">—</span></div></div>
+            <div class="table-responsive"><table class="table-data-p5m w-100"><thead><tr><th>No</th><th>Tanggal</th><th>Kode</th><th>Nama Barang</th><th>Jumlah</th><th>Satuan</th><th>Nama Pengisi</th><th>Keterangan</th><th>Aksi</th></tr></thead><tbody id="stok_out_tbody"></tbody></table></div>
+          </div>
+
+          <div id="stok_report_area" style="display:none;">
+            <div id="stok_report_content" style="display:none;">
+              <div class="card-premium mb-4">
+                <div class="card-header-premium"><div class="card-header-left"><i class="bi bi-boxes" style="color:var(--gold);"></i><span class="card-header-title">Ringkasan Stok per Barang</span></div><div class="stok-summary-header-actions"><button type="button" onclick="downloadStokGudangPDF()" aria-label="Unduh ringkasan stok PDF" title="Unduh PDF"><i class="bi bi-file-earmark-pdf"></i><span>PDF</span></button><button type="button" onclick="downloadStokSummaryExcel()" aria-label="Unduh ringkasan stok Excel" title="Unduh Excel"><i class="bi bi-file-earmark-excel"></i><span>Excel</span></button><span id="stok_summary_count" class="badge-premium">— barang</span></div></div>
+                <div class="stok-summary-mobile-tools"><input id="stok_summary_search" type="search" placeholder="Cari nama atau kode barang…" aria-label="Cari barang"><select id="stok_summary_page_size" aria-label="Jumlah barang yang ditampilkan"><option value="10">10 barang</option><option value="20">20 barang</option><option value="all">Semua</option></select></div>
+                <div id="stok_summary_mobile_count" class="stok-summary-mobile-count"></div>
+                <div id="stok_summary_mobile_list" class="stok-summary-mobile-list"></div>
+                <div class="table-responsive stok-summary-desktop"><table class="table-data-p5m w-100"><thead><tr><th>No</th><th>Kode</th><th>Nama Barang</th><th>Satuan</th><th>Stok Awal</th><th>Masuk</th><th>Keluar</th><th>Stok Akhir</th></tr></thead><tbody id="stok_summary_tbody"></tbody></table></div>
+              </div>
+              <div class="card-premium">
+                <div class="card-header-premium"><div class="card-header-left"><i class="bi bi-cash-coin" style="color:var(--gold);"></i><span class="card-header-title">Biaya Pengeluaran</span></div><span id="stok_expense_total_badge" class="badge-premium">Rp 0</span></div>
+                <div class="stok-expense-controls"><label>Dari tanggal<input type="date" id="stok_expense_from"></label><label>Sampai tanggal<input type="date" id="stok_expense_to"></label><button type="button" onclick="applyStokExpenseRange()">Tampilkan</button><button type="button" onclick="downloadStokExpenseExcel()"><i class="bi bi-file-earmark-excel"></i> Excel</button><button type="button" onclick="downloadStokExpensePDF()"><i class="bi bi-file-earmark-pdf"></i> PDF</button></div>
+                <div class="table-responsive stok-expense-desktop"><table class="table-data-p5m w-100"><thead><tr><th>No</th><th>Kode</th><th>Nama Barang</th><th>Satuan</th><th>Harga Satuan</th><th>Jumlah Keluar</th><th>Total Biaya</th></tr></thead><tbody id="stok_expense_tbody"></tbody></table></div>
+                <div id="stok_expense_mobile_list" class="stok-expense-mobile-list" aria-label="Rincian biaya barang keluar"></div>
+              </div>
+            </div>
+          </div>
+        </div><!-- /tab Stok Gudang -->
+
+        <!-- ====== TAB ADMIN: TAMBAH KARYAWAN ====== -->
+        <div class="tab-pane fade" id="employees" role="tabpanel">
+          <div class="page-title">Pengelolaan Karyawan</div>
+          <div class="page-subtitle">Kelola data master karyawan sekaligus akun login mereka</div>
+          <section class="card-premium employee-admin-card">
+            <div class="card-header-premium">
+              <div class="card-header-left"><i class="bi bi-person-plus" style="color:var(--gold);font-size:1rem;"></i><span class="card-header-title">Tambah Karyawan Baru</span></div>
+              <span class="badge-premium">Admin</span>
+            </div>
+            <div class="card-body-premium">
+              <form id="formTambahKaryawan" class="employee-admin-form" autocomplete="off">
+                <div>
+                  <label class="form-label-premium" for="employee_nama">Nama karyawan <span class="employee-required">*</span></label>
+                  <input class="form-control-premium" id="employee_nama" name="nama" type="text" maxlength="120" required placeholder="Contoh: Budi Santoso">
+                </div>
+                <div>
+                  <label class="form-label-premium" for="employee_nik">NIK <span class="employee-required">*</span></label>
+                  <input class="form-control-premium" id="employee_nik" name="nik" type="text" maxlength="60" required placeholder="Masukkan NIK karyawan">
+                </div>
+                <div>
+                  <label class="form-label-premium" for="employee_jabatan">Jabatan <span class="employee-required">*</span></label>
+                  <input class="form-control-premium" id="employee_jabatan" name="jabatan" type="text" maxlength="100" required placeholder="Contoh: Foreman">
+                </div>
+                <div>
+                  <label class="form-label-premium" for="employee_username">Username login <span class="employee-required">*</span></label>
+                  <input class="form-control-premium" id="employee_username" name="username" type="text" maxlength="80" required autocomplete="off" placeholder="Contoh: budisantoso" pattern="[A-Za-z0-9]{2,80}" title="2–80 karakter, hanya huruf dan angka">
+                </div>
+                <div>
+                  <label class="form-label-premium" for="employee_temp_password">Password sementara <span class="employee-required">*</span></label>
+                  <input class="form-control-premium" id="employee_temp_password" name="temporary_password" type="password" minlength="10" required autocomplete="new-password" placeholder="Minimal 10 karakter">
+                </div>
+                <small class="employee-form-hint">Password sementara hanya dikirim ke Supabase Auth, tidak disimpan sebagai teks di tabel users. Karyawan wajib menggantinya setelah login pertama.</small>
+                <button id="employee_submit" type="submit" class="btn-submit-premium btn-p5m-premium"><i class="bi bi-person-plus me-2"></i>Simpan Karyawan</button>
+                <p id="employee_form_message" class="employee-form-message" role="status" aria-live="polite"></p>
+              </form>
+            </div>
+          </section>
+          <section class="card-premium employee-list-card">
+            <div class="card-header-premium"><div class="card-header-left"><i class="bi bi-people" style="color:var(--emerald);"></i><span class="card-header-title">Daftar Karyawan & Akun Login</span></div><span id="employee_count_badge" class="badge-premium">0 karyawan</span></div>
+            <div class="employee-list" id="employee_admin_list"><p class="employee-list-empty">Daftar karyawan tersinkron setelah data master dimuat.</p></div>
+          </section>
+        </div>
+
+        <!-- ====== TAB ADMIN: MASTER BARANG ====== -->
+        <div class="tab-pane fade" id="goods-master" role="tabpanel">
+          <div class="page-title">Pengelolaan Barang</div>
+          <div class="page-subtitle">Tambahkan barang baru ke master yang dipakai pada transaksi Stok Gudang</div>
+          <section class="card-premium employee-admin-card">
+            <div class="card-header-premium">
+              <div class="card-header-left"><i class="bi bi-box-seam" style="color:var(--gold);font-size:1rem;"></i><span class="card-header-title">Tambah Barang Baru</span></div>
+              <span class="badge-premium">Admin</span>
+            </div>
+            <div class="card-body-premium">
+              <form id="formTambahBarang" class="goods-master-form" autocomplete="off">
+                <div>
+                  <label class="form-label-premium" for="goods_nama">Nama barang <span class="employee-required">*</span></label>
+                  <input class="form-control-premium" id="goods_nama" type="text" maxlength="160" required placeholder="Contoh: Sarung tangan kulit">
+                </div>
+                <div>
+                  <label class="form-label-premium" for="goods_kode">Kode barang (otomatis)</label>
+                  <input class="form-control-premium" id="goods_kode" type="text" readonly required placeholder="Memuat kode berikutnya...">
+                </div>
+                <div>
+                  <label class="form-label-premium" for="goods_uom">UOM / satuan <span class="employee-required">*</span></label>
+                  <input class="form-control-premium" id="goods_uom" type="text" maxlength="30" required placeholder="Contoh: pcs, box, ea">
+                </div>
+                <div>
+                  <label class="form-label-premium" for="goods_harga">Harga barang (Rp) <span class="employee-required">*</span></label>
+                  <input class="form-control-premium" id="goods_harga" type="number" min="0" step="0.01" inputmode="decimal" required placeholder="Contoh: 25000">
+                </div>
+                <button id="goods_submit" type="submit" class="btn-submit-premium btn-p5m-premium"><i class="bi bi-plus-circle me-2"></i>Simpan Barang</button>
+                <p id="goods_form_message" class="employee-form-message" role="status" aria-live="polite"></p>
+              </form>
+            </div>
+          </section>
+          <section class="card-premium employee-list-card">
+            <div class="card-header-premium"><div class="card-header-left"><i class="bi bi-boxes" style="color:var(--emerald);"></i><span class="card-header-title">Barang di Master</span></div><span id="goods_count_badge" class="badge-premium">— barang</span></div>
+            <div class="table-responsive"><table class="table-data-p5m w-100"><thead><tr><th>No</th><th>Kode</th><th>Nama Barang</th><th>UOM</th><th>Harga</th></tr></thead><tbody id="goods_master_tbody"><tr><td colspan="5" class="text-center">Buka menu saat online untuk memuat barang.</td></tr></tbody></table></div>
+          </section>
+        </div>
+
+        <!-- ====== TAB ADMIN: RESET PASSWORD ====== -->
+        <div class="tab-pane fade" id="account-password" role="tabpanel">
+          <div class="page-title">Reset Password Karyawan</div>
+          <div class="page-subtitle">Buat password sementara untuk karyawan yang tidak bisa masuk</div>
+          <section class="card-premium employee-admin-card">
+            <div class="card-header-premium">
+              <div class="card-header-left"><i class="bi bi-key" style="color:var(--gold);font-size:1rem;"></i><span class="card-header-title">Bantuan Akun Karyawan</span></div>
+              <span class="badge-premium">Admin</span>
+            </div>
+            <div class="card-body-premium">
+              <p class="password-reset-info">Pilih karyawan lalu buat password sementara. Password hanya ditampilkan sekali; sampaikan langsung kepada karyawan. Saat login, karyawan wajib menggantinya sendiri.</p>
+              <form id="formAdminResetPassword" class="password-reset-form">
+                <div>
+                  <label class="form-label-premium" for="reset_employee_username">Karyawan</label>
+                  <select class="form-select-premium form-control-premium" id="reset_employee_username" required><option value="">Memuat daftar karyawan…</option></select>
+                </div>
+                <button id="reset_employee_submit" type="submit" class="btn-submit-premium btn-p5m-premium"><i class="bi bi-arrow-repeat me-2"></i>Buat Password Sementara</button>
+              </form>
+              <div id="reset_password_result" class="password-reset-result" hidden>
+                <div><strong>Password sementara</strong><small>Catat dan berikan langsung ke karyawan. Nilai ini tidak disimpan di tabel aplikasi.</small></div>
+                <code id="reset_password_value"></code>
+                <button id="copy_reset_password" type="button" class="btn-date-picker"><i class="bi bi-clipboard"></i> Salin</button>
+              </div>
+              <p id="reset_password_message" class="employee-form-message" role="status" aria-live="polite"></p>
+            </div>
+          </section>
+        </div>
+
       </div><!-- /tab-content -->
 
     </main>
   </div><!-- /app-wrapper -->
+
+  <!-- ====== MODAL SCAN QR BARANG ====== -->
+  <div id="stok_qr_scanner_modal" role="dialog" aria-modal="true" aria-labelledby="stok_qr_scanner_title" style="display:none;position:fixed;inset:0;z-index:10020;background:rgba(0,0,0,.82);backdrop-filter:blur(8px);align-items:center;justify-content:center;padding:18px;">
+    <div style="width:min(100%,560px);max-height:92vh;overflow:auto;background:var(--obsidian-2);border:1px solid var(--gold-border);border-radius:18px;box-shadow:0 24px 70px rgba(0,0,0,.65);padding:20px;">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px;">
+        <div id="stok_qr_scanner_title" style="font-family:'Outfit',sans-serif;font-weight:700;color:var(--text-primary);"><i class="bi bi-camera me-2" style="color:var(--gold);"></i>Scan QR Barang</div>
+        <button type="button" class="btn-date-picker" title="Tutup scanner" aria-label="Tutup scanner QR" onclick="stopStokQrScanner()"><i class="bi bi-x-lg"></i></button>
+      </div>
+      <p style="color:var(--text-secondary);font-size:.8rem;margin:0 0 14px;">Izinkan kamera, lalu arahkan ke stiker QR barang.</p>
+      <div id="stok_qr_reader" style="width:100%;overflow:hidden;border-radius:12px;"></div>
+      <div id="stok_qr_scan_status" style="margin-top:10px;color:var(--text-muted);font-size:.75rem;"></div>
+    </div>
+  </div>
+
+  <!-- ====== MODAL CETAK LABEL QR ====== -->
+  <div id="stok_qr_labels_modal" role="dialog" aria-modal="true" aria-labelledby="stok_qr_labels_title" style="display:none;position:fixed;inset:0;z-index:10010;background:rgba(0,0,0,.82);backdrop-filter:blur(8px);overflow:auto;padding:20px;">
+    <div class="stok-qr-print-shell" style="max-width:1000px;margin:0 auto;background:var(--obsidian-2);border:1px solid var(--gold-border);border-radius:18px;box-shadow:0 24px 70px rgba(0,0,0,.65);padding:20px;">
+      <div class="stok-qr-print-toolbar" style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px;">
+        <div id="stok_qr_labels_title" style="font-family:'Outfit',sans-serif;font-weight:700;color:var(--text-primary);"><i class="bi bi-qr-code me-2" style="color:var(--gold);"></i>Label QR Barang</div>
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="btn-submit-premium btn-p5m-premium" style="width:auto;padding:8px 14px;margin:0;" onclick="printStokQrLabelsNow()"><i class="bi bi-printer me-1"></i>Cetak</button>
+          <button type="button" class="btn-date-picker" title="Tutup label" aria-label="Tutup label QR" onclick="closeStokQrLabels()"><i class="bi bi-x-lg"></i></button>
+        </div>
+      </div>
+      <p class="stok-qr-print-toolbar" style="color:var(--text-secondary);font-size:.78rem;margin:0 0 16px;">Pilih “Cetak” untuk mencetak semua label. QR berisi kode barang agar aplikasi bisa menemukan nama dan satuannya.</p>
+      <div id="stok_qr_label_list" class="stok-qr-label-grid"></div>
+    </div>
+  </div>
+
+  <style>
+    .stok-qr-label-grid { display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px; }
+    .stok-qr-label { min-height:155px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:12px;border:1px solid var(--gold-border);border-radius:12px;background:#fff;color:#111;text-align:center;break-inside:avoid; }
+    .stok-qr-label-name { max-width:100%;font-size:.75rem;font-weight:700;overflow-wrap:anywhere; }
+    .stok-qr-label-code { font-family:monospace;font-size:.7rem;color:#333; }
+    .stok-qr-code { width:96px;height:96px;display:grid;place-items:center; }
+    .stok-qr-code img,.stok-qr-code canvas { width:96px!important;height:96px!important; }
+    @media print {
+      body * { visibility:hidden!important; }
+      #stok_qr_labels_modal,#stok_qr_labels_modal * { visibility:visible!important; }
+      #stok_qr_labels_modal { display:block!important;position:absolute!important;inset:0!important;overflow:visible!important;padding:0!important;background:#fff!important;backdrop-filter:none!important; }
+      #stok_qr_labels_modal .stok-qr-print-shell { max-width:none!important;margin:0!important;padding:0!important;border:0!important;border-radius:0!important;box-shadow:none!important;background:#fff!important; }
+      #stok_qr_labels_modal .stok-qr-print-toolbar { display:none!important; }
+      #stok_qr_label_list { grid-template-columns:repeat(4,1fr)!important;gap:5mm!important; }
+      .stok-qr-label { min-height:38mm!important;border:1px dashed #888!important;border-radius:2mm!important;padding:3mm!important; }
+      .stok-qr-code,.stok-qr-code img,.stok-qr-code canvas { width:24mm!important;height:24mm!important; }
+    }
+  </style>
 
   <!-- ====== MODAL PREVIEW P5M ====== -->
   <div id="modal-p5m-preview" style="display:none;position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,0.8);backdrop-filter:blur(8px);overflow-y:auto;padding:24px 16px;">
@@ -423,7 +943,7 @@
           </div>
         </div>
         <div style="display:flex;gap:10px;align-items:center;">
-          <button onclick="downloadPDFP5M(window._previewRow)" style="display:inline-flex;align-items:center;gap:6px;padding:8px 16px;background:var(--gold-dim);border:1px solid var(--gold-border);border-radius:var(--radius-sm);color:var(--gold);font-family:'Outfit',sans-serif;font-size:0.72rem;font-weight:700;letter-spacing:0.08em;cursor:pointer;transition:var(--transition);">
+          <button onclick="downloadPDFP5M(window._previewRow).catch(err => { console.error('PDF gagal dibuat', err); Swal.fire('Gagal membuat PDF', err.message || 'Periksa koneksi data dan gambar, lalu coba lagi.', 'error'); })" style="display:inline-flex;align-items:center;gap:6px;padding:8px 16px;background:var(--gold-dim);border:1px solid var(--gold-border);border-radius:var(--radius-sm);color:var(--gold);font-family:'Outfit',sans-serif;font-size:0.72rem;font-weight:700;letter-spacing:0.08em;cursor:pointer;transition:var(--transition);">
             <i class="bi bi-file-earmark-pdf"></i> Download PDF
           </button>
           <button onclick="closePreview()" style="width:32px;height:32px;border-radius:50%;border:1px solid rgba(201,169,110,0.2);background:transparent;color:var(--text-muted);font-size:1.1rem;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:var(--transition);" onmouseover="this.style.borderColor='var(--gold)';this.style.color='var(--gold)'" onmouseout="this.style.borderColor='rgba(201,169,110,0.2)';this.style.color='var(--text-muted)'">&times;</button>
@@ -476,27 +996,18 @@
           </div>
         </div>
 
+        <!-- Section: Dokumentasi -->
+        <div id="prev_docs_section" style="display:none;border-top:1px solid var(--gold-border);padding-top:20px;margin-bottom:20px;">
+          <div style="font-family:'Outfit',sans-serif;font-size:0.6rem;font-weight:700;letter-spacing:0.2em;text-transform:uppercase;color:var(--gold);margin-bottom:16px;display:flex;align-items:center;gap:8px;"><i class="bi bi-camera"></i> Dokumentasi <span style="flex:1;height:1px;background:var(--gold-border);display:inline-block;"></span></div>
+          <div id="prev_docs_empty" style="display:none;color:var(--text-muted);font-size:0.8rem;">Belum ada foto dokumentasi.</div>
+          <div id="prev_docs_grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;"></div>
+        </div>
+
         <!-- Section: Approval Pengawas -->
         <div style="border-top:1px solid var(--gold-border);padding-top:20px;">
           <div style="font-family:'Outfit',sans-serif;font-size:0.6rem;font-weight:700;letter-spacing:0.2em;text-transform:uppercase;color:var(--gold);margin-bottom:16px;display:flex;align-items:center;gap:8px;"><i class="bi bi-patch-check"></i> ✦ Persetujuan & Approval Pengawas <span style="flex:1;height:1px;background:var(--gold-border);display:inline-block;"></span></div>
-          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px;">
-            <div style="border:1px solid var(--gold-border);border-radius:var(--radius-md);padding:16px;min-height:100px;background:rgba(4,9,10,0.6);">
-              <div style="font-family:'Outfit',sans-serif;font-size:0.6rem;font-weight:700;letter-spacing:0.14em;text-transform:uppercase;color:var(--text-muted);margin-bottom:10px;">Nama Pengawas</div>
-              <div style="height:1px;background:var(--gold-border);margin-bottom:8px;"></div>
-              <div style="height:1px;background:var(--gold-border);margin-bottom:8px;"></div>
-              <div style="height:1px;background:var(--gold-border);"></div>
-            </div>
-            <div style="border:1px solid var(--gold-border);border-radius:var(--radius-md);padding:16px;min-height:100px;background:rgba(4,9,10,0.6);">
-              <div style="font-family:'Outfit',sans-serif;font-size:0.6rem;font-weight:700;letter-spacing:0.14em;text-transform:uppercase;color:var(--text-muted);margin-bottom:10px;">Tanda Tangan Pengawas</div>
-              <div style="height:60px;border:1px dashed var(--gold-border);border-radius:6px;margin-top:4px;"></div>
-            </div>
-            <div style="border:1px solid var(--gold-border);border-radius:var(--radius-md);padding:16px;min-height:100px;background:rgba(4,9,10,0.6);">
-              <div style="font-family:'Outfit',sans-serif;font-size:0.6rem;font-weight:700;letter-spacing:0.14em;text-transform:uppercase;color:var(--text-muted);margin-bottom:10px;">Tanggal Persetujuan</div>
-              <div style="height:1px;background:var(--gold-border);margin-bottom:8px;"></div>
-              <div style="height:1px;background:var(--gold-border);margin-bottom:8px;"></div>
-              <div style="height:1px;background:var(--gold-border);"></div>
-            </div>
-          </div>
+          <div id="prev_approval_empty" style="display:none;color:var(--text-muted);font-size:0.8rem;">Belum ada data foreman/pengawas pada tanggal ini.</div>
+          <div id="prev_approval_grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;"></div>
         </div>
 
       </div><!-- /modal body -->
@@ -505,7 +1016,7 @@
 
   <!-- Inline styles untuk prev-field -->
   <style>
-    .prev-field { background:rgba(4,9,10,0.6);border:1px solid var(--gold-border);border-radius:var(--radius-sm);padding:10px 14px; }
+    .prev-field { background:#F7F9F8;border:1px solid var(--gold-border);border-radius:var(--radius-sm);padding:10px 14px; }
     .prev-label { font-family:'Outfit',sans-serif;font-size:0.6rem;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:var(--text-muted);margin-bottom:5px; }
     .prev-value { font-size:0.88rem;color:var(--text-primary);font-weight:500; }
   </style>
@@ -513,12 +1024,15 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/signature_pad@4.0.0/dist/signature_pad.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/minified/html5-qrcode.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="pwa.js"></script>
   <!-- Localhost -->
   <script src="script.js"></script>
-  <!-- GAS -->
-  <?!= include('JavaScript'); ?>
 </body>
 </html>

@@ -3,8 +3,13 @@
   let masterTools = [];
   let sigPadP5M, sigPadChk;
 
+  function getLocalDateStr() {
+    // Gunakan tanggal WITA (UTC+8), bukan tanggal UTC perangkat.
+    return new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  }
+
   document.addEventListener("DOMContentLoaded", function () {
-    const today = new Date().toISOString().split('T')[0];
+    const today = getLocalDateStr();
     document.getElementById('p5m_tanggal').value = today;
     document.getElementById('chk_tanggal').value = today;
 
@@ -26,11 +31,20 @@
       });
     });
 
+    try {
+      const cachedMasters = JSON.parse(localStorage.getItem('ptgam_offline_masters') || 'null');
+      if (cachedMasters) initMasterData(cachedMasters);
+    } catch (_) {}
+
     google.script.run
       .withSuccessHandler(initMasterData)
       .withFailureHandler(function(err) {
         console.error("Gagal mengambil master data: " + err);
-        Swal.fire("Error", "Gagal memuat master data!", "error");
+        try {
+          const cached = JSON.parse(localStorage.getItem('ptgam_offline_masters') || 'null');
+          if (cached?.karyawan?.length) { initMasterData(cached); return; }
+        } catch (_) {}
+        if (navigator.onLine) Swal.fire("Error", "Gagal memuat master data!", "error");
       })
       .getMasterData();
   });
@@ -51,14 +65,25 @@
   function initMasterData(data) {
     if (!data) return;
 
+    if (!Array.isArray(data.karyawan) || !data.karyawan.length) {
+      try {
+        const cached = JSON.parse(localStorage.getItem('ptgam_offline_masters') || 'null');
+        if (cached?.karyawan?.length) data = { karyawan:cached.karyawan, tools:data.tools?.length ? data.tools : cached.tools || [] };
+      } catch (_) {}
+    }
+
     masterKaryawan = data.karyawan || [];
     masterTools = data.tools || [];
+    try { localStorage.setItem('ptgam_offline_masters', JSON.stringify({ karyawan:masterKaryawan, tools:masterTools })); } catch (_) {}
     
     const selectP5M = document.getElementById('p5m_nama');
     const selectChk = document.getElementById('chk_nama');
 
-    selectP5M.innerHTML = '<option value="">-- Pilih Karyawan --</option>';
-    selectChk.innerHTML = '<option value="">-- Pilih Karyawan --</option>';
+    const noEmployeeOption = navigator.onLine
+      ? '<option value="">-- Pilih Karyawan --</option>'
+      : '<option value="">Data karyawan belum tersimpan offline</option>';
+    selectP5M.innerHTML = noEmployeeOption;
+    selectChk.innerHTML = noEmployeeOption;
 
     masterKaryawan.forEach(emp => {
       let opt1 = document.createElement('option');
@@ -85,13 +110,18 @@
       toolRow.className = 'mb-2 p-2 rounded border d-flex justify-content-between align-items-center shadow-sm';
       toolRow.style.backgroundColor = 'rgba(11, 43, 38, 0.6)';
       toolRow.style.borderColor = '#235347';
-      toolRow.innerHTML = `
-        <span class="fw-semibold text-light small me-2">${idx + 1}. ${toolName}</span>
-        <select class="form-select form-select-sm tool-status-item form-control-dark" data-tool-name="${toolName}" style="width: 120px;" required>
-          <option value="Layak" style="background-color: #0b2b26; color: #fff;">Layak</option>
-          <option value="Rusak" style="background-color: #0b2b26; color: #fff;">Rusak</option>
-        </select>
-      `;
+      const toolLabel = document.createElement('span');
+      toolLabel.className = 'fw-semibold text-light small me-2';
+      toolLabel.textContent = `${idx + 1}. ${toolName}`;
+
+      const statusSelect = document.createElement('select');
+      statusSelect.className = 'form-select form-select-sm tool-status-item form-control-dark';
+      statusSelect.setAttribute('data-tool-name', toolName);
+      statusSelect.required = true;
+      statusSelect.style.width = '120px';
+      statusSelect.innerHTML = '<option value="Layak">Layak</option><option value="Rusak">Rusak</option>';
+
+      toolRow.append(toolLabel, statusSelect);
       toolsContainer.appendChild(toolRow);
     });
   }
@@ -219,6 +249,7 @@
     google.script.run.withSuccessHandler(res => {
       Swal.fire({ icon: 'success', title: 'Berhasil! ✅', text: res.message, timer: 2500, showConfirmButton: false });
       document.getElementById('formChecklist').reset();
+      document.getElementById('chk_tanggal').value = getLocalDateStr();
       document.getElementById('chk_nik').value = ''; // Explicit clear readonly field
       sigPadChk.clear();
       btn.disabled = false;

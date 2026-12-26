@@ -1,0 +1,20 @@
+{
+  "id": "./Index.html",
+  "name": "PT Ganda Alam Makmur — Operations Management System",
+  "short_name": "PT GAM OMS",
+  "description": "Sistem P5M, Checklist Tools, dan Stok Gudang PT Ganda Alam Makmur.",
+  "lang": "id-ID",
+  "start_url": "./Index.html",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "any",
+  "theme_color": "#ffffff",
+  "background_color": "#f4f7f5",
+  "categories": ["business", "productivity"],
+  "prefer_related_applications": false,
+  "icons": [
+    { "src": "pwa-icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "pwa-icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}
