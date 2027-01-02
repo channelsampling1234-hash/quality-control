@@ -742,6 +742,33 @@ textarea.form-control-premium {
 .tool-status-option input { width:15px;height:15px;margin:0;accent-color:#15956B;cursor:pointer; }
 .tool-status-option.is-unfit input { accent-color:#C85D4A; }
 .tool-status-option.is-unfit { color:#9A5145; }
+/* Lokasi P5M: native radio yang sama dengan pilihan Layak / Tidak Layak. */
+.p5m-location-field { min-width:0; border:0; padding:0; }
+.p5m-location-field > legend { float:none; width:auto; margin:0 0 5px; }
+.p5m-location-options { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-start; gap:2px 22px; }
+.p5m-location-options .tool-status-option { min-height:36px; font-size:.82rem; gap:7px; }
+.p5m-location-options .tool-status-option input { width:17px; height:17px; flex-shrink:0; }
+
+
+/* Pilihan sumber foto P5M: dua target sentuh terpisah, tetap responsif di HP. */
+.p5m-photo-panel { border:1px dashed var(--gold-border); border-radius:var(--radius-md); padding:12px; background:#F8FAF9; }
+.p5m-photo-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+.p5m-photo-option { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; min-width:0; min-height:96px; padding:10px 5px; border:1px solid var(--gold-border); border-radius:var(--radius-md); background:#fff; color:var(--text-primary); font-family:inherit; font-size:.85rem; font-weight:600; text-align:center; cursor:pointer; }
+.p5m-photo-option > i { font-size:1.45rem; color:var(--emerald); line-height:1.2; }
+.p5m-photo-option > small { font-size:.67rem; color:var(--text-muted); font-weight:400; line-height:1.2; }
+.p5m-photo-option:hover:not(:disabled), .p5m-photo-option:focus-visible { border-color:var(--gold); background:#fffdf8; }
+.p5m-photo-option:focus-visible, .p5m-photo-remove:focus-visible { outline:2px solid var(--emerald); outline-offset:2px; }
+.p5m-photo-option:disabled { opacity:.48; cursor:not-allowed; }
+.p5m-photo-count { margin-top:10px; font-size:.78rem; color:var(--text-muted); text-align:center; font-variant-numeric:tabular-nums; }
+.p5m-photo-grid { margin-top:12px; display:grid; grid-template-columns:repeat(auto-fill,minmax(96px,1fr)); gap:8px; }
+.p5m-photo-grid[hidden] { display:none; }
+.p5m-photo-card { position:relative; overflow:hidden; border-radius:var(--radius-md); aspect-ratio:1; border:1px solid var(--gold-border); background:#f1f5f2; }
+.p5m-photo-card > img { width:100%; height:100%; object-fit:cover; display:block; }
+.p5m-photo-card > img[hidden] { display:none; }
+.p5m-photo-remove { position:absolute; top:4px; right:4px; display:flex; align-items:center; justify-content:center; width:32px; height:32px; border:1px solid rgba(255,255,255,.85); border-radius:50%; background:#a7372d; color:white; font-weight:700; font-size:1.1rem; cursor:pointer; line-height:1; }
+.p5m-photo-remove:disabled { opacity:.5; cursor:not-allowed; }
+.p5m-photo-fallback { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; padding:10px; text-align:center; font-size:.72rem; color:var(--text-muted); }
+@media(max-width:380px) { .p5m-photo-panel { padding:8px; } .p5m-photo-actions { gap:7px; } .p5m-photo-option { font-size:.75rem; } }
 
 /* ---- Materi Field ---- */
 .group-materi .form-label-premium { color: var(--emerald); }

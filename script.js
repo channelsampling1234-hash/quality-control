@@ -11,10 +11,35 @@ let currentUserName = '';
 let currentUserUsername = '';
 let loggedInEmployeeProfile = null;
 
+// Daftar lokasi yang digunakan oleh form, penyimpanan dan pengelompokan laporan.
+// Data sebelum revisi menggunakan HO. Nilai tidak dikenal tidak boleh digabung diam-diam ke HO.
+const P5M_LOCATIONS = Object.freeze(['HO','Underpass','KM5','KM22','KM33','Pit Utara','Pit Selatan']);
+function p5mNormalizeLocation(value) {
+  const raw = String(value == null ? '' : value).trim();
+  if (!raw) return 'HO';
+  return P5M_LOCATIONS.find(location => location.toLowerCase() === raw.toLowerCase()) || null;
+}
+function p5mRowLocation(row) {
+  return p5mNormalizeLocation(row?.lokasi_p5m) || 'Lokasi tidak valid';
+}
+function p5mSameReportGroup(first, second) {
+  return first?.tanggal === second?.tanggal && p5mRowLocation(first) === p5mRowLocation(second);
+}
+
 /* ==========================================
    TTD TERSIMPAN — HANYA AKUN PEMILIK
    ========================================== */
 let currentAuthUserId = '';
+let p5mReportSnapshot = null;
+let p5mReportLoadGeneration = 0;
+function p5mClearReportSnapshot() {
+  p5mReportSnapshot = null;
+  p5mReportLoadGeneration++;
+}
+function p5mGetReportSnapshot() {
+  const snapshot = p5mReportSnapshot;
+  return snapshot && currentAuthUserId && snapshot.authId === currentAuthUserId && snapshot.role === currentUserRole ? snapshot : null;
+}
 let mySavedSignature = null;
 let savedSignatureState = 'idle';
 let savedSignatureLoadGeneration = 0;
@@ -346,6 +371,7 @@ function syncStokNamaPengisi() {
 }
 
 function applyAuthenticatedRole(role, name, authUser = null) {
+  if (currentAuthUserId !== (authUser?.id || '') || currentUserRole !== (role === 'admin' ? 'admin' : 'karyawan')) p5mClearReportSnapshot();
   currentUserRole = role === 'admin' ? 'admin' : 'karyawan';
   currentUserName = name || '';
   currentUserUsername = authUser?.user_metadata?.username || '';
@@ -540,6 +566,7 @@ function initializeLoginScreen() {
 
   const signOutAndReload = async () => {
     currentAuthUserId = '';
+    p5mClearReportSnapshot();
     clearSavedSignatureSession();
     await _supa.auth.signOut();
     window.location.reload();
@@ -549,6 +576,7 @@ function initializeLoginScreen() {
   _supa.auth.onAuthStateChange?.((event, session) => {
     if (event === 'SIGNED_OUT' || (currentAuthUserId && session?.user?.id && session.user.id !== currentAuthUserId)) {
       currentAuthUserId = '';
+      p5mClearReportSnapshot();
       clearSavedSignatureSession();
     }
   });
@@ -1824,6 +1852,8 @@ const PTGAM_LOGO_DATA_URL = 'data:image/png;base64,' +
       // Simpan data P5M ke Supabase
       async submitP5M(formData) {
         try {
+          const lokasiP5M = p5mNormalizeLocation(formData.lokasiP5M);
+          if (!lokasiP5M) throw new Error('Lokasi P5M tidak valid. Pilih salah satu lokasi resmi.');
           // Simpan signature sebagai base64 langsung ke DB (bypass CORS di PDF)
           // Tidak perlu upload ke Storage — data: URL langsung digunakan di PDF & preview
           const signatureBase64 = (formData.signature && formData.signature.startsWith('data:'))
@@ -1838,6 +1868,7 @@ const PTGAM_LOGO_DATA_URL = 'data:image/png;base64,' +
           await insertOfflineAware('data_p5m', {
             offline_id:         formData.offlineId || newOfflineId(),
             tanggal:           formData.tanggal,
+            lokasi_p5m:        lokasiP5M,
             nama:              formData.nama,
             nik:               formData.nik,
             jabatan:           formData.jabatan,
@@ -1853,7 +1884,10 @@ const PTGAM_LOGO_DATA_URL = 'data:image/png;base64,' +
           });
           if (_success) _success({ status: 'success', message: 'Data P5M berhasil disimpan!' });
         } catch (e) {
-          if (_failure) _failure(e.message);
+          const message = /lokasi_p5m/i.test(e?.message || '') && (e?.code === 'PGRST204' || e?.code === '42703')
+            ? 'Kolom lokasi P5M belum tersedia. Admin perlu menjalankan SQL revisi lokasi di Supabase terlebih dahulu.'
+            : (e?.message || String(e));
+          if (_failure) _failure(message);
         }
       },
 
@@ -2271,11 +2305,120 @@ const PTGAM_LOGO_DATA_URL = 'data:image/png;base64,' +
       || nama === 'adrian fauzi';
   }
 
+  const P5M_MAX_PHOTOS = 5;
+  const P5M_MAX_PHOTO_BYTES = 10 * 1024 * 1024;
+  // FileList kamera dan galeri terpisah. Simpan File asli dalam sebuah antrean
+  // agar pilihan berikutnya tidak mengganti foto sebelumnya, termasuk di iOS.
+  let p5mSelectedPhotos = [];
+  let p5mPhotoPreviewUrls = [];
+
+  function p5mPhotoSelectionBlocked() {
+    const group = document.getElementById('group_p5m_foto');
+    return !group || group.classList.contains('d-none') || !!document.getElementById('btnSubmitP5M')?.disabled;
+  }
+
+  function p5mUpdatePhotoControls() {
+    const blocked = p5mPhotoSelectionBlocked();
+    const full = p5mSelectedPhotos.length >= P5M_MAX_PHOTOS;
+    for (const id of ['p5m_camera_button','p5m_gallery_button','p5m_camera_input','p5m_foto_input']) {
+      const el = document.getElementById(id);
+      if (el) el.disabled = blocked || full;
+    }
+    const grid = document.getElementById('foto_preview_grid');
+    grid?.querySelectorAll('.p5m-photo-remove').forEach(button => { button.disabled = blocked; });
+    const count = document.getElementById('p5m_photo_count');
+    if (count) count.textContent = `${p5mSelectedPhotos.length} / ${P5M_MAX_PHOTOS} foto dipilih${full ? ' · Hapus foto untuk menambah.' : ''}`;
+  }
+
+  function setP5MSubmitBusy(button, busy) {
+    button.disabled = busy;
+    p5mUpdatePhotoControls();
+  }
+
+  function getP5MSelectedPhotos() {
+    return p5mSelectedPhotos.slice();
+  }
+
+  function p5mNormalizePhotoFile(file) {
+    if (!file || file.size <= 0 || file.size > P5M_MAX_PHOTO_BYTES) return null;
+    const type = String(file.type || '').toLowerCase();
+    if (type.startsWith('image/')) return file;
+    // Beberapa file picker HP tidak mengisi MIME. Hanya pakai ekstensi gambar
+    // yang dikenal jika MIME memang kosong/generik, tanpa mengubah byte foto.
+    if (type && type !== 'application/octet-stream') return null;
+    const ext = String(file.name || '').split('.').pop().toLowerCase();
+    const mimeTypes = {jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp',gif:'image/gif',heic:'image/heic',heif:'image/heif',avif:'image/avif',bmp:'image/bmp',tif:'image/tiff',tiff:'image/tiff'};
+    const mime = Object.prototype.hasOwnProperty.call(mimeTypes, ext) ? mimeTypes[ext] : null;
+    return mime ? new File([file],file.name,{type:mime,lastModified:file.lastModified}) : null;
+  }
+
+  function p5mRevokePreviewUrls() {
+    for (const url of p5mPhotoPreviewUrls) URL.revokeObjectURL(url);
+    p5mPhotoPreviewUrls = [];
+  }
+
+  function renderP5MPhotoSelection() {
+    const grid = document.getElementById('foto_preview_grid');
+    p5mRevokePreviewUrls();
+    if (!grid) return;
+    grid.replaceChildren();
+    grid.hidden = !p5mSelectedPhotos.length;
+    p5mSelectedPhotos.forEach((file,index) => {
+      const wrap = document.createElement('div');
+      wrap.className = 'p5m-photo-card';
+      const img = document.createElement('img');
+      img.alt = `Foto dokumentasi ${index + 1}`;
+      const url = URL.createObjectURL(file);
+      p5mPhotoPreviewUrls.push(url);
+      img.onerror = () => {
+        img.hidden = true;
+        const fallback = document.createElement('div');
+        fallback.className = 'p5m-photo-fallback';
+        fallback.textContent = 'Preview tidak tersedia';
+        wrap.insertBefore(fallback,wrap.firstChild);
+      };
+      img.src = url;
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'p5m-photo-remove';
+      del.textContent = '×';
+      del.setAttribute('aria-label',`Hapus foto ${index + 1}`);
+      del.addEventListener('click',() => {
+        if (p5mPhotoSelectionBlocked()) return;
+        p5mSelectedPhotos.splice(index,1);
+        renderP5MPhotoSelection();
+      });
+      wrap.append(img,del);
+      grid.appendChild(wrap);
+    });
+    p5mUpdatePhotoControls();
+  }
+
+  function clearP5MPhotoSelection() {
+    p5mSelectedPhotos = [];
+    for (const id of ['p5m_camera_input','p5m_foto_input']) {
+      const input = document.getElementById(id);
+      if (input) input.value = '';
+    }
+    renderP5MPhotoSelection();
+  }
+
+  function openP5MPhotoPicker(source) {
+    if (p5mPhotoSelectionBlocked() || p5mSelectedPhotos.length >= P5M_MAX_PHOTOS) return;
+    const id = source === 'camera' ? 'p5m_camera_input' : source === 'gallery' ? 'p5m_foto_input' : '';
+    const input = document.getElementById(id);
+    if (!input || input.disabled) return;
+    // Tetap sinkron dengan klik pengguna agar browser mobile mengizinkan picker.
+    // Kosongkan hanya FileList input, bukan foto yang sudah ada di antrean.
+    input.value = '';
+    input.click();
+  }
+
   function onSelectKaryawanP5M() {
     const selectedNama = document.getElementById('p5m_nama').value;
     const emp = masterKaryawan.find(e => e.nama === selectedNama);
     const materiInput = document.getElementById('p5m_materi');
-    const fotoInput = document.getElementById('p5m_foto_input');
+    const previousEmployee = materiInput.dataset.employee;
     const canFillMateri = canFillP5MMateri(emp);
     const isForeman = isP5MForeman(emp);
     document.getElementById('p5m_nik').value = emp?.nik || '';
@@ -2285,66 +2428,35 @@ const PTGAM_LOGO_DATA_URL = 'data:image/png;base64,' +
     materiInput.required = false;
     materiInput.disabled = !canFillMateri;
     materiInput.setAttribute('aria-required', 'false');
-    if (!canFillMateri || materiInput.dataset.employee !== selectedNama) materiInput.value = '';
+    if (!canFillMateri || previousEmployee !== selectedNama) materiInput.value = '';
     materiInput.dataset.employee = selectedNama;
     document.getElementById('group_materi').classList.toggle('d-none', !canFillMateri);
     document.getElementById('p5m_materi_section_title').textContent = isForeman ? 'Materi & Dokumentasi' : 'Materi P5M';
-
-    fotoInput.dataset.requiredForP5m = String(isForeman);
-    fotoInput.setAttribute('aria-required', String(isForeman));
     document.getElementById('group_p5m_foto').classList.toggle('d-none', !isForeman);
-    if (!isForeman) {
-      fotoInput.value = '';
-      const grid = document.getElementById('foto_preview_grid');
-      grid.innerHTML = '';
-      grid.style.display = 'none';
-      document.getElementById('foto_drop_zone').querySelector('span').textContent = 'Klik untuk pilih foto / ambil kamera';
-    }
+    // Jangan bawa foto identitas lama ketika admin mengganti karyawan.
+    if (!isForeman || previousEmployee !== selectedNama) clearP5MPhotoSelection();
+    else p5mUpdatePhotoControls();
   }
 
   /* ==========================================
-     PREVIEW FOTO DOKUMENTASI
+     PILIH & PREVIEW FOTO DOKUMENTASI P5M
      ========================================== */
   function previewFoto(input) {
-    const grid = document.getElementById('foto_preview_grid');
-    grid.innerHTML = '';
-    grid.style.display = 'none';
-    const files = Array.from(input.files).slice(0, 5);
-    if (files.length === 0) return;
-    grid.style.display = 'grid';
-
-    files.forEach((file, idx) => {
-      const reader = new FileReader();
-      reader.onload = e => {
-        const wrap = document.createElement('div');
-        wrap.style.cssText = 'position:relative;border-radius:8px;overflow:hidden;aspect-ratio:1;';
-
-        const img = document.createElement('img');
-        img.src = e.target.result;
-        img.style.cssText = 'width:100%;height:100%;object-fit:cover;display:block;';
-
-        const del = document.createElement('button');
-        del.type = 'button';
-        del.innerHTML = '&times;';
-        del.style.cssText = 'position:absolute;top:4px;right:4px;width:20px;height:20px;border-radius:50%;border:none;background:rgba(220,50,50,0.85);color:#fff;font-size:0.9rem;cursor:pointer;display:flex;align-items:center;justify-content:center;line-height:1;';
-        del.onclick = () => {
-          wrap.remove();
-          if (!grid.children.length) {
-            grid.style.display = 'none';
-            document.getElementById('foto_drop_zone').querySelector('span').textContent = 'Klik untuk pilih foto / ambil kamera';
-          }
-        };
-
-        wrap.appendChild(img);
-        wrap.appendChild(del);
-        grid.appendChild(wrap);
-      };
-      reader.readAsDataURL(file);
-    });
-
-    // Update drop zone label
-    document.getElementById('foto_drop_zone').querySelector('span').textContent =
-      `${files.length} foto dipilih — klik untuk ganti`;
+    const incoming = Array.from(input.files || []);
+    input.value = '';
+    if (!incoming.length || p5mPhotoSelectionBlocked()) return;
+    let invalid = 0, overflow = 0;
+    for (const file of incoming) {
+      const photo = p5mNormalizePhotoFile(file);
+      if (!photo) { invalid++; continue; }
+      if (p5mSelectedPhotos.length >= P5M_MAX_PHOTOS) { overflow++; continue; }
+      p5mSelectedPhotos.push(photo);
+    }
+    renderP5MPhotoSelection();
+    const notices = [];
+    if (invalid) notices.push(`${invalid} file tidak ditambahkan. Pilih gambar yang valid, maksimal 10 MB per foto.`);
+    if (overflow) notices.push(`${overflow} foto tidak ditambahkan karena batas total adalah ${P5M_MAX_PHOTOS} foto.`);
+    if (notices.length) Swal.fire('Periksa foto dokumentasi',notices.join(' '),'warning');
   }
 
   function onSelectKaryawanChecklist() {
@@ -2421,13 +2533,10 @@ const PTGAM_LOGO_DATA_URL = 'data:image/png;base64,' +
     onSelectKaryawanP5M();
     checkObatAndHealthVisibility();
     document.getElementById('group_keluhan').classList.add('d-none');
-    document.getElementById('foto_preview_grid').innerHTML = '';
-    document.getElementById('foto_preview_grid').style.display = 'none';
-    document.getElementById('foto_drop_zone').querySelector('span').textContent = 'Klik untuk pilih foto / ambil kamera';
-    document.getElementById('p5m_foto_input').value = '';
+    clearP5MPhotoSelection();
     document.getElementById('p5m_tanggal').value = getLocalDateStr();
     updateP5MFullDateLabel();
-    btn.disabled = false;
+    setP5MSubmitBusy(btn,false);
     btn.innerHTML = '<i class="bi bi-send-check me-2"></i>Submit P5M';
   }
 
@@ -2447,6 +2556,11 @@ const PTGAM_LOGO_DATA_URL = 'data:image/png;base64,' +
       this.reportValidity();
       return;
     }
+    const lokasiP5M = this.querySelector('input[name="p5m_lokasi"]:checked')?.value;
+    if (!P5M_LOCATIONS.includes(lokasiP5M)) {
+      Swal.fire('Lokasi belum dipilih', 'Pilih lokasi tempat P5M dilaksanakan.', 'warning');
+      return;
+    }
     const selectedEmployee = masterKaryawan.find(emp => emp.nama === document.getElementById('p5m_nama').value);
     const jabatan = document.getElementById('p5m_jabatan').value;
     if (!document.getElementById('p5m_nik').value.trim() || !jabatan.trim()) {
@@ -2455,24 +2569,23 @@ const PTGAM_LOGO_DATA_URL = 'data:image/png;base64,' +
     }
     const isForeman = jabatan.toLowerCase().includes('foreman');
     const btn = document.getElementById('btnSubmitP5M');
-    const fotoInput = document.getElementById('p5m_foto_input');
-    if (isForeman && !fotoInput.files.length) {
+    const fotoFiles = isForeman ? getP5MSelectedPhotos() : [];
+    if (isForeman && !fotoFiles.length) {
       Swal.fire('Foto dokumentasi wajib', 'Foreman perlu mengunggah minimal 1 foto dokumentasi sebelum submit.', 'warning');
       return;
     }
     if (btn.disabled) return;
-    btn.disabled = true;
+    setP5MSubmitBusy(btn,true);
     btn.innerHTML = '<i class="bi bi-hourglass-split me-2"></i>Menyimpan...';
 
     // ---- Upload foto dokumentasi (foreman) ----
     const fotoUrls = [];
     const uploadedPhotoPaths = [];
-    const fotoFiles = jabatan && jabatan.toLowerCase().includes('foreman') ? Array.from(fotoInput.files).slice(0, 5) : [];
     if (fotoFiles.length) {
-      const invalidFile = fotoFiles.find(file => !file.type.startsWith('image/') || file.size > 10 * 1024 * 1024);
-      if (invalidFile) {
+      const invalidFile = fotoFiles.find(file => !file.type.startsWith('image/') || file.size <= 0 || file.size > P5M_MAX_PHOTO_BYTES);
+      if (invalidFile || fotoFiles.length > P5M_MAX_PHOTOS) {
         Swal.fire('Foto tidak valid', 'Pilih file gambar dengan ukuran maksimal 10 MB per foto.', 'warning');
-        btn.disabled = false;
+        setP5MSubmitBusy(btn,false);
         btn.innerHTML = '<i class="bi bi-send-check me-2"></i>Submit P5M';
         return;
       }
@@ -2481,6 +2594,7 @@ const PTGAM_LOGO_DATA_URL = 'data:image/png;base64,' +
     const formData = {
       offlineId: newOfflineId(),
       tanggal: document.getElementById('p5m_tanggal').value,
+      lokasiP5M,
       nama: document.getElementById('p5m_nama').value,
       nik: document.getElementById('p5m_nik').value,
       jabatan: jabatan,
@@ -2496,7 +2610,7 @@ const PTGAM_LOGO_DATA_URL = 'data:image/png;base64,' +
     };
     const signature = await resolveFormSignature('p5m', sigPadP5M, formData);
     if (!signature) {
-      btn.disabled = false;
+      setP5MSubmitBusy(btn,false);
       btn.innerHTML = '<i class="bi bi-send-check me-2"></i>Submit P5M';
       return;
     }
@@ -2509,7 +2623,7 @@ const PTGAM_LOGO_DATA_URL = 'data:image/png;base64,' +
       } catch (error) {
         console.error('Gagal menyimpan data P5M offline.', error);
         Swal.fire('Belum tersimpan', error.message || 'Penyimpanan offline gagal. Jangan tutup aplikasi dulu.', 'error');
-        btn.disabled = false;
+        setP5MSubmitBusy(btn,false);
         btn.innerHTML = '<i class="bi bi-send-check me-2"></i>Submit P5M';
       }
       return;
@@ -2541,13 +2655,13 @@ const PTGAM_LOGO_DATA_URL = 'data:image/png;base64,' +
             return;
           } catch (queueError) {
             Swal.fire('Belum tersimpan', queueError.message || 'Penyimpanan offline gagal.', 'error');
-            btn.disabled = false;
+            setP5MSubmitBusy(btn,false);
             btn.innerHTML = '<i class="bi bi-send-check me-2"></i>Submit P5M';
             return;
           }
         }
         Swal.fire('Upload foto gagal', 'Data belum disimpan. Periksa koneksi dan izin Storage, lalu coba lagi.', 'error');
-        btn.disabled = false;
+        setP5MSubmitBusy(btn,false);
         btn.innerHTML = '<i class="bi bi-send-check me-2"></i>Submit P5M';
         return;
       }
@@ -2571,7 +2685,7 @@ const PTGAM_LOGO_DATA_URL = 'data:image/png;base64,' +
           Swal.fire('Belum tersimpan', queueError.message || 'Penyimpanan offline gagal.', 'error');
         }
       } else Swal.fire('Error', 'Gagal menyimpan: ' + err, 'error');
-      btn.disabled = false;
+      setP5MSubmitBusy(btn,false);
       btn.innerHTML = '<i class="bi bi-send-check me-2"></i>Submit P5M';
     }).submitP5M(formData);
   });
@@ -2740,16 +2854,15 @@ async function saveReportPDFDocuments(documents, filename) {
 
 async function downloadP5MReportPDF() {
   try {
-    const { rows, start, end } = await fetchReportRows('data_p5m', 'filter_dari', 'filter_sampai');
-    if (!rows.length) {
+    const { rows, start, end } = await p5mRangeForExport();
+    const models = p5mModelsFromRows(rows);
+    if (!models.length) {
       Swal.fire('Data kosong', 'Tidak ada data P5M pada rentang tanggal tersebut.', 'info');
       return;
     }
-    const dates = [...new Set(rows.map(row => row.tanggal).filter(Boolean))].sort();
     const documents = [];
-    for (const date of dates) {
-      const dailyRow = rows.find(row => row.tanggal === date);
-      documents.push(await generatePDFP5MDocument(dailyRow));
+    for (const model of models) {
+      documents.push(await p5mPdfDocumentFromModel(model));
     }
     await saveReportPDFDocuments(
       documents,
@@ -4276,6 +4389,11 @@ async function loadDataP5M() {
     return;
   }
 
+  p5mClearReportSnapshot();
+  const loadGeneration = p5mReportLoadGeneration;
+  const authId = currentAuthUserId;
+  const authRole = currentUserRole;
+
   document.getElementById('datap5m_loading').style.display = 'flex';
   document.getElementById('datap5m_empty').style.display   = 'none';
   document.getElementById('datap5m_table_wrapper').style.display = 'none';
@@ -4289,14 +4407,20 @@ async function loadDataP5M() {
   if (dari)   query = query.gte('tanggal', dari);
   if (sampai) query = query.lte('tanggal', sampai);
 
-  const { data, error } = await query;
+  let data, error;
+  try { ({ data, error } = await query); }
+  catch (fetchError) { error = fetchError; }
 
+  if (loadGeneration !== p5mReportLoadGeneration || authId !== currentAuthUserId || authRole !== currentUserRole) return;
   document.getElementById('datap5m_loading').style.display = 'none';
 
   if (error) {
     Swal.fire('Error', 'Gagal memuat data: ' + error.message, 'error');
     return;
   }
+
+  data = Array.isArray(data) ? data : [];
+  if (authId) p5mReportSnapshot = { authId, role: authRole, start: dari, end: sampai, rows: data.slice() };
 
   document.getElementById('datap5m_count').textContent = `${data.length} data`;
 
@@ -4316,6 +4440,7 @@ async function loadDataP5M() {
     tr.innerHTML = `
       <td class="td-no">${String(i + 1).padStart(2,'0')}</td>
       <td>${escapeHtml(formatTanggal(row.tanggal))}</td>
+      <td>${escapeHtml(p5mRowLocation(row))}</td>
       <td style="font-weight:500;">${escapeHtml(row.nama || '-')}</td>
       <td style="color:var(--text-muted);font-size:0.75rem;">${escapeHtml(row.nik || '-')}</td>
       <td>${escapeHtml(row.jabatan || '-')}</td>
@@ -4692,6 +4817,7 @@ async function viewP5M(row) {
   const createdAt = row.created_at ? new Date(row.created_at).toLocaleString('id-ID') : '—';
   set('prev_nodoc', `No. Dokumen: ${docNo}   ·   Dibuat: ${createdAt}`);
   set('prev_tanggal', formatTanggal(row.tanggal));
+  set('prev_lokasi', p5mRowLocation(row));
   set('prev_nama', row.nama);
   set('prev_nik', row.nik);
   set('prev_jabatan', row.jabatan);
@@ -4723,15 +4849,19 @@ async function viewP5M(row) {
     'Tidak ada tanda tangan'
   );
 
-  // Ambil data pada tanggal yang sama agar foto dan pengesahan foreman
-  // tetap tampil saat modal dibuka dari baris karyawan lain.
+  // Tanggal DAN lokasi yang sama: foto/TTD lokasi lain tidak boleh tercampur.
   let dayRows = [row];
-  try {
-    const { data, error } = await _supa.from('data_p5m').select('*').eq('tanggal', row.tanggal).order('created_at', { ascending: true });
-    if (error) throw error;
-    if (Array.isArray(data) && data.length) dayRows = data;
-  } catch (error) {
-    console.warn('Preview P5M: gagal mengambil data grup tanggal.', error);
+  const snapshotRows = p5mGetReportSnapshot()?.rows.filter(item => p5mSameReportGroup(item, row)) || [];
+  if (snapshotRows.length) dayRows = snapshotRows;
+  else {
+    try {
+      const { data, error } = await _supa.from('data_p5m').select('*').eq('tanggal', row.tanggal).order('created_at', { ascending: true });
+      if (error) throw error;
+      const group = (Array.isArray(data) ? data : []).filter(item => p5mSameReportGroup(item, row));
+      if (group.length) dayRows = group;
+    } catch (error) {
+      console.warn('Preview P5M: gagal mengambil data grup tanggal dan lokasi.', error);
+    }
   }
 
   const foremen = dayRows.filter(item => /foreman/i.test(String(item.jabatan || '')));
@@ -4830,440 +4960,4 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 });
 
-/* ==========================================
-   GENERATE PDF P5M — FORM ABSENSI P5M (GROUP PER TANGGAL)
-   ========================================== */
-async function generatePDFP5MDocument(row) {
-  const { jsPDF } = window.jspdf;
-  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
 
-  const W = 210, H = 297;
-  const margin = 14;
-  const colW = W - margin * 2;
-
-  /* ---- Warna ---- */
-  const WHITE   = [255, 255, 255];
-  const BLACK   = [20, 20, 20];
-  const GRAY    = [120, 120, 120];
-  const GOLD    = [180, 120, 30];
-  const LGRAY   = [210, 210, 210];
-  const DKGREEN = [0, 80, 40];
-
-  /* ============================================================
-     AMBIL SEMUA DATA P5M PADA TANGGAL YANG SAMA
-     ============================================================ */
-  const { data: allRows, error: rowsError } = await _supa
-    .from('data_p5m')
-    .select('*')
-    .eq('tanggal', row.tanggal)
-    .order('created_at', { ascending: true });
-  if (rowsError) throw new Error(`Gagal mengambil data absensi: ${rowsError.message}`);
-
-  const rows = (allRows && allRows.length > 0) ? allRows : [row];
-
-  /* ---- Foreman, pembicara tambahan & materi opsional ---- */
-  const foremanRows  = rows.filter(isP5MForeman);
-  const foremanNames = [...new Set(foremanRows.map(r => r.nama).filter(Boolean))];
-  const materiRows   = rows.filter(r => canFillP5MMateri(r) && String(r.materi || '').trim());
-  const uniqueMateri = [...new Set(materiRows.map(r => String(r.materi).trim()))];
-  const materiText   = uniqueMateri.length > 0 ? uniqueMateri.join('; ') : '-';
-  const speakerNames = [...new Set([...foremanNames, ...materiRows.map(r => r.nama).filter(Boolean)])];
-  const pembicara    = speakerNames.length > 0 ? speakerNames.join(', ') : '-';
-  const hasForeman   = foremanNames.length > 0;
-
-  /* ---- Helper: konversi gambar ke base64 untuk jsPDF ---- */
-  async function loadImgAsDataUrl(urlOrData) {
-    if (typeof urlOrData !== 'string' || !urlOrData) return null;
-    if (urlOrData.startsWith('data:image/')) return urlOrData;
-
-    try {
-      const parsed = new URL(urlOrData, window.location.href);
-      const match = parsed.pathname.match(/\/storage\/v1\/object\/(?:public|sign)\/([^/]+)\/(.+)$/);
-      if (parsed.hostname.endsWith('.supabase.co') && match) {
-        const bucket = decodeURIComponent(match[1]);
-        const objectPath = match[2].split('/').map(part => decodeURIComponent(part)).join('/');
-        const { data: blob, error } = await _supa.storage.from(bucket).download(objectPath);
-        if (!error && blob) {
-          return await new Promise((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onload = () => resolve(reader.result);
-            reader.onerror = () => reject(new Error('Gagal membaca file gambar dari Storage.'));
-            reader.readAsDataURL(blob);
-          });
-        }
-      }
-    } catch (error) {
-      console.warn('PDF: download Storage gagal, mencoba URL langsung.', error);
-    }
-
-    try {
-      const response = await fetch(urlOrData, {
-        headers: urlOrData.includes('.supabase.co')
-          ? { apikey: SUPABASE_ANON, Authorization: `Bearer ${SUPABASE_ANON}` }
-          : undefined
-      });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const blob = await response.blob();
-      return await new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(reader.result);
-        reader.onerror = () => reject(new Error('Gagal mengubah gambar ke format PDF.'));
-        reader.readAsDataURL(blob);
-      });
-    } catch (error) {
-      console.error('PDF: gambar gagal dimuat.', error);
-      return null;
-    }
-  }
-
-  /* ---- Helper: deteksi format gambar ---- */
-  function imgFmt(dataUrl) {
-    if (!dataUrl) return 'PNG';
-    if (dataUrl.startsWith('data:image/jpeg') || dataUrl.startsWith('data:image/jpg')) return 'JPEG';
-    if (dataUrl.startsWith('data:image/webp')) return 'WEBP';
-    return 'PNG';
-  }
-
-  /* ---- Helper: gambar image ke dalam box PDF ---- */
-  async function addImgToBox(doc, urlOrData, x, y, w, h) {
-    const data = await loadImgAsDataUrl(urlOrData);
-    if (!data) return false;
-    try {
-      const props = doc.getImageProperties(data);
-      const scale = Math.min(w / props.width, h / props.height);
-      const drawW = props.width * scale;
-      const drawH = props.height * scale;
-      const drawX = x + (w - drawW) / 2;
-      const drawY = y + (h - drawH) / 2;
-      doc.addImage(data, imgFmt(data), drawX, drawY, drawW, drawH, undefined, 'FAST');
-      return true;
-    } catch (error) {
-      console.error('PDF: jsPDF gagal memasukkan gambar.', error);
-      return false;
-    }
-  }
-
-  const logoDataUrl = PTGAM_LOGO_DATA_URL;
-
-  /* ---- Tanggal ---- */
-  const tgl    = new Date(row.tanggal + 'T00:00:00');
-  const HARI   = ['Minggu','Senin','Selasa','Rabu','Kamis','Jumat','Sabtu'];
-  const tglStr = `${HARI[tgl.getDay()]}, ${tgl.toLocaleDateString('id-ID',{day:'2-digit',month:'long',year:'numeric'})}`;
-
-  /* ============================================================
-     HEADER
-     ============================================================ */
-  // Header putih dengan aksen hijau perusahaan
-  doc.setFillColor(...WHITE);
-  doc.rect(0, 0, W, 28, 'F');
-  doc.setFillColor(...DKGREEN);
-  doc.rect(0, 28, W, 0.8, 'F');
-
-  // Logo
-  if (logoDataUrl) {
-    try { doc.addImage(logoDataUrl, 'PNG', margin, 5, 31, 18); } catch(e) {}
-  }
-
-  // Teks header
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(12);
-  doc.setTextColor(...BLACK);
-  doc.text('FORM ABSENSI PEMBICARAAN 5 MENIT', W / 2, 14, { align: 'center' });
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7);
-  doc.setTextColor(...BLACK);
-  doc.text('PT GANDA ALAM MAKMUR', W / 2, 20, { align: 'center' });
-
-  let y = 33;
-
-  /* ============================================================
-     INFO FIELDS
-     ============================================================ */
-  const infoFields = [
-    { label: 'Hari/Tanggal', value: tglStr },
-    { label: 'Waktu',        value: '07.45 WITA' },
-    { label: 'Lokasi',       value: 'HO' },
-    { label: 'Materi',       value: materiText },
-    { label: 'Pembicara',    value: pembicara },
-  ];
-  const labelX = margin;
-  const colonX = margin + 28;
-  const valueX = colonX + 4;
-  const lineH  = 5.2;
-
-  infoFields.forEach(f => {
-    if (y > H - 20) { doc.addPage(); y = 20; }
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.5);
-    doc.setTextColor(...BLACK);
-    doc.text(f.label, labelX, y);
-    doc.setTextColor(...BLACK);
-    doc.text(':', colonX, y);
-    doc.setFont('helvetica', 'normal');
-    doc.setTextColor(...BLACK);
-    const lines = doc.splitTextToSize(String(f.value || '-'), colW - (valueX - margin));
-    (lines.length ? lines : ['-']).forEach((line, index) => {
-      if (y > H - 20) {
-        doc.addPage();
-        y = 20;
-        doc.setFont('helvetica', 'normal');
-        doc.setFontSize(7.5);
-        doc.setTextColor(...BLACK);
-      }
-      doc.text(line, valueX, y);
-      y += lineH;
-    });
-  });
-  y += 2;
-
-  /* ============================================================
-     TABEL ABSENSI — dengan TTD per orang
-     ============================================================ */
-  const cols = [
-    { h: 'NO',              w: 0.040, a: 'center' },
-    { h: 'NAMA',            w: 0.165, a: 'left'   },
-    { h: 'NIK',             w: 0.105, a: 'center' },
-    { h: 'JABATAN',         w: 0.100, a: 'left'   },
-    { h: 'JAM\nTIDUR',      w: 0.060, a: 'center' },
-    { h: 'KET.\nSEHAT',     w: 0.070, a: 'center' },
-    { h: 'KONSUMSI\nOBAT',  w: 0.075, a: 'center' },
-    { h: 'TINDAKAN\nPENGAWAS', w: 0.130, a: 'left' },
-    { h: 'TTD',             w: 0.155, a: 'center' }, // lebih lebar untuk signature
-  ];
-  cols.forEach(c => c.pw = c.w * colW);
-
-  const tHeadH = 10;
-  const tRowH = 14;
-  const sigColIdx = 8;
-  const sigColX = margin + cols.slice(0, sigColIdx).reduce((sum, col) => sum + col.pw, 0);
-  const sigColW = cols[sigColIdx].pw;
-  let rowOffset = 0;
-  let tablePage = 0;
-  if (y + tHeadH + tRowH > H - 16) { doc.addPage(); y = 20; }
-
-  do {
-    if (tablePage > 0) {
-      doc.addPage();
-      y = 20;
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(7);
-      doc.setTextColor(...BLACK);
-      doc.text('Absensi P5M (lanjutan)', margin, 15);
-    }
-
-    const pageCapacity = Math.max(1, Math.floor((H - 16 - y - tHeadH) / tRowH));
-    const pageRows = rows.slice(rowOffset, rowOffset + pageCapacity);
-    const isLastTablePage = rowOffset + pageRows.length >= rows.length;
-    const blankRows = isLastTablePage && rows.length <= pageCapacity
-      ? Math.max(0, Math.min(pageCapacity, 12, Math.max(rows.length, 8)) - pageRows.length)
-      : 0;
-    const drawnRows = pageRows.length + blankRows;
-    const tableTop = y;
-
-    doc.setFillColor(...BLACK);
-    doc.rect(margin, tableTop, colW, tHeadH, 'F');
-
-    let cx = margin;
-    cols.forEach(col => {
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(5.5);
-      doc.setTextColor(...WHITE);
-      const headerLines = col.h.split('\n');
-      const baseY = tableTop + (tHeadH - headerLines.length * 3) / 2 + 2.2;
-      headerLines.forEach((line, idx) => doc.text(line, cx + col.pw / 2, baseY + idx * 3, { align: 'center' }));
-      doc.setDrawColor(...LGRAY);
-      doc.setLineWidth(0.2);
-      doc.line(cx, tableTop, cx, tableTop + tHeadH);
-      cx += col.pw;
-    });
-    doc.line(cx, tableTop, cx, tableTop + tHeadH);
-
-    const bodyTop = tableTop + tHeadH;
-    for (let i = 0; i < drawnRows; i++) {
-      const globalIndex = rowOffset + i;
-      const employee = i < pageRows.length ? pageRows[i] : null;
-      const rowY = bodyTop + i * tRowH;
-      if (i % 2 === 0) {
-        doc.setFillColor(248, 250, 248);
-        doc.rect(margin, rowY, colW, tRowH, 'F');
-      }
-
-      if (employee) {
-        const values = [
-          String(globalIndex + 1), employee.nama || '', employee.nik || '', employee.jabatan || '',
-          employee.jam_tidur != null ? String(employee.jam_tidur) : '',
-          employee.status_kesehatan || '', employee.konsumsi_obat || '', employee.tindakan_pengawas || '', ''
-        ];
-        let cellX = margin;
-        values.forEach((value, colIndex) => {
-          const col = cols[colIndex];
-          if (colIndex !== sigColIdx) {
-            doc.setFont('helvetica', 'normal');
-            doc.setFontSize(5.5);
-            doc.setTextColor(...BLACK);
-            const textX = col.a === 'center' ? cellX + col.pw / 2 : cellX + 1.5;
-            const textLines = doc.splitTextToSize(String(value), col.pw - 2);
-            doc.text(textLines[0] || '', textX, rowY + tRowH / 2 + 1.5, { align: col.a });
-          }
-          cellX += col.pw;
-        });
-
-        const signatureAdded = employee.signature_url
-          ? await addImgToBox(doc, employee.signature_url, sigColX + 1, rowY + 1, sigColW - 2, tRowH - 2)
-          : false;
-        if (!signatureAdded) {
-          doc.setFont('helvetica', 'italic');
-          doc.setFontSize(5);
-          doc.setTextColor(...GRAY);
-          doc.text('TTD tidak tersedia', sigColX + sigColW / 2, rowY + tRowH / 2 + 1, { align: 'center' });
-        }
-      }
-
-      doc.setDrawColor(...LGRAY);
-      doc.setLineWidth(0.2);
-      doc.line(margin, rowY + tRowH, margin + colW, rowY + tRowH);
-    }
-
-    const tableBottom = bodyTop + drawnRows * tRowH;
-    cx = margin;
-    cols.forEach(col => {
-      doc.setDrawColor(...LGRAY);
-      doc.setLineWidth(0.2);
-      doc.line(cx, bodyTop, cx, tableBottom);
-      cx += col.pw;
-    });
-    doc.line(cx, bodyTop, cx, tableBottom);
-    doc.setDrawColor(...BLACK);
-    doc.setLineWidth(0.5);
-    doc.rect(margin, tableTop, colW, tHeadH + drawnRows * tRowH);
-
-    rowOffset += pageRows.length;
-    y = tableBottom + 4;
-    tablePage++;
-  } while (rowOffset < rows.length);
-
-  /* ============================================================
-     DOKUMENTASI & APPROVAL PENGAWAS
-     ============================================================ */
-  let allFotoUrls = [];
-  foremanRows.forEach(foreman => {
-    if (!foreman.foto_urls) return;
-    try {
-      const parsed = typeof foreman.foto_urls === 'string' ? JSON.parse(foreman.foto_urls) : foreman.foto_urls;
-      if (Array.isArray(parsed)) allFotoUrls.push(...parsed.filter(url => typeof url === 'string'));
-    } catch (error) {
-      console.warn('PDF: foto_urls tidak berformat JSON yang valid.', error);
-    }
-  });
-  allFotoUrls = [...new Set(allFotoUrls)].slice(0, 6);
-
-  const nPhoto = Math.max(allFotoUrls.length, 3);
-  const nCols = 3;
-  const photoGap = 3;
-  const photoW = (colW - photoGap * (nCols - 1)) / nCols;
-  const photoH = 35;
-  const photoRows = Math.ceil(nPhoto / nCols);
-  const docsBoxH = photoRows * (photoH + photoGap) + 5;
-  const apRows = foremanRows.length > 0 ? foremanRows.slice(0, 3) : [null];
-  const apGap = 4;
-  const apH = 28;
-  const approvalBlockH = 7 + apH + 3;
-  const docsBlockH = hasForeman ? 7 + docsBoxH + 4 : 0;
-
-  // Keep documentation and approvals above the footer; move the complete block when needed.
-  if (y + docsBlockH + approvalBlockH > H - 14) {
-    doc.addPage();
-    y = 20;
-  }
-
-  if (hasForeman) {
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7);
-    doc.setTextColor(...BLACK);
-    doc.text('Dokumentasi', margin, y + 4.5);
-    y += 7;
-    doc.setDrawColor(...BLACK);
-    doc.setLineWidth(0.5);
-    doc.rect(margin, y, colW, docsBoxH);
-
-    for (let i = 0; i < nPhoto; i++) {
-      const column = i % nCols;
-      const photoRow = Math.floor(i / nCols);
-      const photoX = margin + 2 + column * (photoW + photoGap);
-      const photoY = y + 2.5 + photoRow * (photoH + photoGap);
-      const photoUrl = allFotoUrls[i] || null;
-      const added = photoUrl ? await addImgToBox(doc, photoUrl, photoX, photoY, photoW, photoH) : false;
-      if (!added) {
-        doc.setDrawColor(...LGRAY);
-        doc.setLineWidth(0.3);
-        doc.setLineDashPattern([2, 2], 0);
-        doc.rect(photoX, photoY, photoW, photoH);
-        doc.setLineDashPattern([], 0);
-        doc.setFont('helvetica', 'italic');
-        doc.setFontSize(5.5);
-        doc.setTextColor(...GRAY);
-        doc.text(photoUrl ? '[ foto gagal dimuat ]' : '[ tidak ada foto ]', photoX + photoW / 2, photoY + photoH / 2 + 1.5, { align: 'center' });
-      }
-    }
-    y += docsBoxH + 4;
-  }
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7);
-  doc.setTextColor(...BLACK);
-  doc.text('Pengesahan Foreman / Pengawas', margin, y + 4.5);
-  y += 7;
-
-  const apW = (colW - apGap * (apRows.length - 1)) / apRows.length;
-  for (let i = 0; i < apRows.length; i++) {
-    const supervisor = apRows[i];
-    const boxX = margin + i * (apW + apGap);
-    doc.setDrawColor(...BLACK);
-    doc.setLineWidth(0.4);
-    doc.rect(boxX, y, apW, apH);
-
-    const approvalSignature = supervisor && (supervisor.approval_signature_url || supervisor.approval_signature || supervisor.ttd_approval_url || supervisor.ttd_pengawas_url || supervisor.signature_url);
-    const approvalSignatureAdded = approvalSignature
-      ? await addImgToBox(doc, approvalSignature, boxX + 2, y + 2, apW - 4, apH - 10)
-      : false;
-    if (!approvalSignatureAdded) {
-      doc.setFont('helvetica', 'italic');
-      doc.setFontSize(5.5);
-      doc.setTextColor(...GRAY);
-      doc.text('TTD tidak tersedia', boxX + apW / 2, y + apH / 2, { align: 'center' });
-    }
-
-    doc.setDrawColor(...LGRAY);
-    doc.setLineWidth(0.2);
-    doc.line(boxX + 3, y + apH - 7, boxX + apW - 3, y + apH - 7);
-    doc.setFont('helvetica', supervisor && supervisor.nama ? 'bold' : 'normal');
-    doc.setFontSize(6);
-    doc.setTextColor(...BLACK);
-    doc.text(supervisor && (supervisor.approval_nama || supervisor.nama_pengawas || supervisor.nama) ? (supervisor.approval_nama || supervisor.nama_pengawas || supervisor.nama) : '(Nama Pengawas)', boxX + apW / 2, y + apH - 2.5, { align: 'center' });
-  }
-  y += apH + 3;
-
-  /* ============================================================
-     FOOTER — seluruh halaman
-     ============================================================ */
-  const pageCount = doc.getNumberOfPages();
-  for (let page = 1; page <= pageCount; page++) {
-    doc.setPage(page);
-    doc.setFillColor(20, 20, 20);
-    doc.rect(0, H - 8, W, 8, 'F');
-    doc.setFillColor(...GOLD);
-    doc.rect(0, H - 8, W, 0.5, 'F');
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(5.5);
-    doc.setTextColor(180, 180, 180);
-    doc.text('PT Ganda Alam Makmur  |  Sistem Manajemen K3  |  Form Absensi P5M', W / 2, H - 3, { align: 'center' });
-    doc.text(`Halaman ${page} dari ${pageCount}`, W - margin, H - 3, { align: 'right' });
-  }
-
-  return doc;
-}
-
-async function downloadPDFP5M(row) {
-  const doc = await generatePDFP5MDocument(row);
-  doc.save(`P5M_Absensi_${row.tanggal || 'nodate'}.pdf`);
-}

@@ -19,7 +19,7 @@
   <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
 
   <!-- Localhost: CSS file langsung -->
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=48">
 </head>
 <body>
 
@@ -250,6 +250,19 @@
                     </div>
                   </div>
 
+                  <fieldset class="mb-3 p5m-location-field">
+                    <legend class="form-label-premium">Lokasi P5M <span style="color:#b23b2d;">*</span></legend>
+                    <div class="p5m-location-options">
+                      <label class="tool-status-option is-fit"><input type="radio" name="p5m_lokasi" value="HO" checked required><span>HO</span></label>
+                      <label class="tool-status-option is-fit"><input type="radio" name="p5m_lokasi" value="Underpass" required><span>Underpass</span></label>
+                      <label class="tool-status-option is-fit"><input type="radio" name="p5m_lokasi" value="KM5" required><span>KM5</span></label>
+                      <label class="tool-status-option is-fit"><input type="radio" name="p5m_lokasi" value="KM22" required><span>KM22</span></label>
+                      <label class="tool-status-option is-fit"><input type="radio" name="p5m_lokasi" value="KM33" required><span>KM33</span></label>
+                      <label class="tool-status-option is-fit"><input type="radio" name="p5m_lokasi" value="Pit Utara" required><span>Pit Utara</span></label>
+                      <label class="tool-status-option is-fit"><input type="radio" name="p5m_lokasi" value="Pit Selatan" required><span>Pit Selatan</span></label>
+                    </div>
+                  </fieldset>
+
                   <div class="mb-3">
                     <label class="form-label-premium">Nama Karyawan <span style="color:#b23b2d;">*</span></label>
                     <select class="form-select-premium form-control-premium" id="p5m_nama" required onchange="onSelectKaryawanP5M()">
@@ -287,13 +300,21 @@
                         <i class="bi bi-camera me-1" style="color:var(--emerald);"></i>Foto Dokumentasi
                         <span style="font-size:0.6rem;opacity:0.7;margin-left:6px;">Wajib untuk Foreman · maks. 5 foto</span>
                       </label>
-                      <div id="foto_drop_zone" onclick="document.getElementById('p5m_foto_input').click()" style="border:2px dashed var(--gold-border);border-radius:var(--radius-md);padding:20px;text-align:center;cursor:pointer;background:#F8FAF9;transition:var(--transition);" onmouseover="this.style.borderColor='var(--gold)'" onmouseout="this.style.borderColor='var(--gold-border)'">
-                        <i class="bi bi-cloud-upload" style="font-size:1.6rem;color:var(--gold-border);display:block;margin-bottom:8px;"></i>
-                        <span style="font-family:'Outfit',sans-serif;font-size:0.75rem;color:var(--text-muted);">Klik untuk pilih foto / ambil kamera</span>
+                      <div id="foto_drop_zone" class="p5m-photo-panel" role="group" aria-label="Pilih sumber foto dokumentasi">
+                        <div class="p5m-photo-actions">
+                          <button type="button" id="p5m_camera_button" class="p5m-photo-option" onclick="openP5MPhotoPicker('camera')">
+                            <i class="bi bi-camera" aria-hidden="true"></i><span>Ambil Foto</span><small>Kamera HP</small>
+                          </button>
+                          <button type="button" id="p5m_gallery_button" class="p5m-photo-option" onclick="openP5MPhotoPicker('gallery')">
+                            <i class="bi bi-images" aria-hidden="true"></i><span>Pilih dari Galeri</span><small>Foto tersimpan</small>
+                          </button>
+                        </div>
+                        <div id="p5m_photo_count" class="p5m-photo-count" role="status" aria-live="polite">0 / 5 foto dipilih</div>
                       </div>
-                      <input type="file" id="p5m_foto_input" accept="image/*" multiple style="display:none;" onchange="previewFoto(this)">
-                      <!-- Preview Grid -->
-                      <div id="foto_preview_grid" style="margin-top:12px;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:8px;"></div>
+                      <input type="file" id="p5m_camera_input" accept="image/*" capture="environment" hidden onchange="previewFoto(this)" aria-label="Ambil foto menggunakan kamera belakang">
+                      <input type="file" id="p5m_foto_input" accept="image/*" multiple hidden onchange="previewFoto(this)" aria-label="Pilih foto dari galeri perangkat">
+                      <!-- Semua foto dari kamera dan galeri masuk dalam daftar yang sama. -->
+                      <div id="foto_preview_grid" class="p5m-photo-grid" hidden></div>
                     </div>
                   </div>
                   <div class="form-divider"></div>
@@ -531,6 +552,9 @@
               <button onclick="downloadP5MReportPDF()" class="btn-submit-premium btn-p5m-premium" style="width:auto;padding:10px 20px;margin-top:0;">
                 <i class="bi bi-printer me-2"></i>Cetak PDF
               </button>
+              <button onclick="downloadP5MReportExcel()" class="btn-submit-premium btn-p5m-premium" style="width:auto;padding:10px 20px;margin-top:0;">
+                <i class="bi bi-file-earmark-excel me-2"></i>Download Excel
+              </button>
             </div>
           </div>
 
@@ -558,6 +582,7 @@
                     <tr>
                       <th>No</th>
                       <th>Tanggal</th>
+                      <th>Lokasi</th>
                       <th>Nama</th>
                       <th>NIK</th>
                       <th>Jabatan</th>
@@ -1000,7 +1025,7 @@
     <div style="max-width:720px;margin:0 auto;background:var(--obsidian-2);border:1px solid var(--gold-border);border-radius:var(--radius-xl);overflow:hidden;box-shadow:0 30px 80px rgba(0,0,0,0.8);">
 
       <!-- Modal Header -->
-      <div style="background:var(--obsidian);border-bottom:1px solid var(--gold-border);padding:16px 24px;display:flex;align-items:center;justify-content:space-between;">
+      <div style="background:var(--obsidian);border-bottom:1px solid var(--gold-border);padding:16px 24px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
         <div style="display:flex;align-items:center;gap:12px;">
           <img src="logo_ptgam.png" onerror="this.src='https://drive.google.com/thumbnail?id=1JCi_PDq90LVUBBYmgXMtRBIR9HeVqGk4&sz=w1000'" style="height:28px;background:rgba(255,255,255,0.9);padding:2px 6px;border-radius:4px;">
           <div>
@@ -1008,9 +1033,12 @@
             <div style="font-family:'Outfit',sans-serif;font-size:0.9rem;font-weight:600;color:var(--text-primary);">Detail Laporan P5M Harian</div>
           </div>
         </div>
-        <div style="display:flex;gap:10px;align-items:center;">
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
           <button onclick="downloadPDFP5M(window._previewRow).catch(err => { console.error('PDF gagal dibuat', err); Swal.fire('Gagal membuat PDF', err.message || 'Periksa koneksi data dan gambar, lalu coba lagi.', 'error'); })" style="display:inline-flex;align-items:center;gap:6px;padding:8px 16px;background:var(--gold-dim);border:1px solid var(--gold-border);border-radius:var(--radius-sm);color:var(--gold);font-family:'Outfit',sans-serif;font-size:0.72rem;font-weight:700;letter-spacing:0.08em;cursor:pointer;transition:var(--transition);">
             <i class="bi bi-file-earmark-pdf"></i> Download PDF
+          </button>
+          <button onclick="downloadExcelP5M(window._previewRow)" style="display:inline-flex;align-items:center;gap:6px;padding:8px 16px;background:var(--gold-dim);border:1px solid var(--gold-border);border-radius:var(--radius-sm);color:var(--gold);font-family:'Outfit',sans-serif;font-size:0.72rem;font-weight:700;cursor:pointer;">
+            <i class="bi bi-file-earmark-excel"></i> Excel
           </button>
           <button onclick="closePreview()" style="width:32px;height:32px;border-radius:50%;border:1px solid rgba(201,169,110,0.2);background:transparent;color:var(--text-muted);font-size:1.1rem;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:var(--transition);" onmouseover="this.style.borderColor='var(--gold)';this.style.color='var(--gold)'" onmouseout="this.style.borderColor='rgba(201,169,110,0.2)';this.style.color='var(--text-muted)'">&times;</button>
         </div>
@@ -1026,10 +1054,11 @@
         <div style="font-family:'Outfit',sans-serif;font-size:0.6rem;font-weight:700;letter-spacing:0.2em;text-transform:uppercase;color:var(--gold);margin-bottom:12px;display:flex;align-items:center;gap:8px;"><i class="bi bi-person-badge"></i> Informasi Karyawan <span style="flex:1;height:1px;background:var(--gold-border);display:inline-block;"></span></div>
         <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px;margin-bottom:20px;">
           <div class="prev-field"><div class="prev-label">Tanggal</div><div class="prev-value" id="prev_tanggal"></div></div>
+          <div class="prev-field"><div class="prev-label">Lokasi P5M</div><div class="prev-value" id="prev_lokasi"></div></div>
           <div class="prev-field"><div class="prev-label">Nama Karyawan</div><div class="prev-value" id="prev_nama"></div></div>
           <div class="prev-field"><div class="prev-label">NIK</div><div class="prev-value" id="prev_nik"></div></div>
           <div class="prev-field"><div class="prev-label">Jabatan</div><div class="prev-value" id="prev_jabatan"></div></div>
-          <div class="prev-field" style="grid-column:span 2;"><div class="prev-label">Materi P5M</div><div class="prev-value" id="prev_materi"></div></div>
+          <div class="prev-field" style="grid-column:1 / -1;"><div class="prev-label">Materi P5M</div><div class="prev-value" id="prev_materi"></div></div>
         </div>
 
         <!-- Section: Kondisi Kesehatan -->
@@ -1099,6 +1128,7 @@
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script src="pwa.js"></script>
   <!-- Localhost -->
-  <script src="script.js"></script>
+  <script src="script.js?v=48"></script>
+  <script src="p5m-export.js?v=47"></script>
 </body>
 </html>

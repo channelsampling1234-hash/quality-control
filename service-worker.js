@@ -1,8 +1,9 @@
-const CACHE_NAME = 'ptgam-oms-shell-v43';
+const CACHE_NAME = 'ptgam-oms-shell-v48';
 const APP_SHELL = [
   './Index.html',
-  './style.css',
-  './script.js',
+  './style.css?v=48',
+  './script.js?v=48',
+  './p5m-export.js?v=47',
   './pwa.js',
   './manifest.webmanifest',
   './logo_ptgam.png',
