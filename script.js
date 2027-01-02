@@ -11,6 +11,326 @@ let currentUserName = '';
 let currentUserUsername = '';
 let loggedInEmployeeProfile = null;
 
+/* ==========================================
+   TTD TERSIMPAN — HANYA AKUN PEMILIK
+   ========================================== */
+let currentAuthUserId = '';
+let mySavedSignature = null;
+let savedSignatureState = 'idle';
+let savedSignatureLoadGeneration = 0;
+const savedSignatureKinds = ['p5m', 'checklist'];
+
+async function signatureApi(body) {
+  const { data, error } = await _supa.functions.invoke('username-login', { body });
+  if (error || data?.error) {
+    let detail = data?.error || error?.message || 'Fitur TTD belum tersedia.';
+    try { const info = await error?.context?.json?.(); detail = info?.error || detail; } catch (_) {}
+    throw new Error(detail);
+  }
+  return data || {};
+}
+
+function signatureMatchesProfile(signature = mySavedSignature) {
+  const own = loggedInEmployeeProfile;
+  return Boolean(currentUserRole === 'karyawan' && currentAuthUserId && signature && own
+    && String(own.nik || '') === String(signature.nik || '')
+    && normalizeP5MIdentity(own.nama) === normalizeP5MIdentity(signature.nama)
+    && (!currentUserUsername || normalizeP5MIdentity(currentUserUsername) === normalizeP5MIdentity(signature.username)));
+}
+
+function syncSavedSignatureMethod(kind) {
+  const confirm = document.getElementById(kind + '_saved_signature_confirm');
+  const manual = document.getElementById(kind + '_manual_signature');
+  if (!confirm || !manual) return;
+  const selected = Boolean(confirm.checked && navigator.onLine && signatureMatchesProfile());
+  if (!selected) confirm.checked = false;
+  const wasHidden = manual.hidden;
+  manual.hidden = selected;
+  if (!selected && wasHidden) {
+    const canvas = document.getElementById(kind === 'p5m' ? 'pad_p5m' : 'pad_chk');
+    if (canvas?.offsetWidth && canvas.offsetHeight && (!canvas.width || !canvas.height)) resizeCanvas(canvas);
+  }
+}
+
+function renderSavedSignatures() {
+  const employee = currentUserRole === 'karyawan';
+  const usable = employee && navigator.onLine && signatureMatchesProfile();
+  for (const kind of savedSignatureKinds) {
+    const panel = document.getElementById(kind + '_saved_signature_panel');
+    const message = document.getElementById(kind + '_saved_signature_message');
+    const preview = document.getElementById(kind + '_saved_signature_preview');
+    const image = document.getElementById(kind + '_saved_signature_image');
+    const confirm = document.getElementById(kind + '_saved_signature_confirm');
+    if (!panel || !message || !preview || !image || !confirm) continue;
+    panel.hidden = !employee;
+    preview.hidden = !usable;
+    confirm.disabled = !usable;
+    if (usable) {
+      if (image.getAttribute('src') !== mySavedSignature.signature_png) {
+        image.src = mySavedSignature.signature_png;
+        confirm.checked = false;
+      }
+      message.textContent = 'Centang persetujuan untuk menggunakan scan ini, atau gunakan TTD manual.';
+    } else {
+      image.removeAttribute('src');
+      confirm.checked = false;
+      message.textContent = !navigator.onLine ? 'TTD tersimpan hanya tersedia saat online. Gunakan tanda tangan manual.'
+        : savedSignatureState === 'loading' ? 'Memuat TTD dari akun…'
+        : savedSignatureState === 'error' ? 'TTD tersimpan belum dapat dimuat. Gunakan manual atau coba muat ulang aplikasi.'
+        : mySavedSignature ? 'Profil karyawan belum cocok. Gunakan manual setelah profil terverifikasi.'
+        : 'Belum ada scan TTD tersimpan. Gunakan tanda tangan manual.';
+    }
+    syncSavedSignatureMethod(kind);
+  }
+}
+
+function clearSavedSignatureSession(state = 'idle') {
+  savedSignatureLoadGeneration++;
+  mySavedSignature = null;
+  savedSignatureState = state;
+  renderSavedSignatures();
+}
+
+async function loadMySavedSignature() {
+  clearSavedSignatureSession('loading');
+  if (currentUserRole !== 'karyawan' || !currentAuthUserId || !navigator.onLine) {
+    clearSavedSignatureSession('idle');
+    return;
+  }
+  const generation = savedSignatureLoadGeneration;
+  const authId = currentAuthUserId;
+  try {
+    const data = await signatureApi({ action:'get_my_saved_signature' });
+    if (generation !== savedSignatureLoadGeneration || authId !== currentAuthUserId || currentUserRole !== 'karyawan' || !navigator.onLine) return;
+    mySavedSignature = data.has_signature && typeof data.signature_png === 'string' && data.signature_png.startsWith('data:image/png;base64,') && data.revision ? data : null;
+    savedSignatureState = 'ready';
+    renderSavedSignatures();
+  } catch (_) {
+    if (generation === savedSignatureLoadGeneration) clearSavedSignatureSession('error');
+  }
+}
+
+// Setelah persetujuan, cek lagi versi scan dan identitas di server sebelum
+// mengirim snapshot ke mekanisme submit P5M/Checklist yang sudah ada.
+async function resolveFormSignature(kind, pad, formData) {
+  const consent = document.getElementById(kind + '_saved_signature_confirm');
+  if (!consent?.checked) {
+    if (pad.isEmpty()) {
+      Swal.fire('Tanda tangan diperlukan', 'Centang penggunaan TTD tersimpan atau bubuhkan TTD manual terlebih dahulu.', 'warning');
+      return null;
+    }
+    return pad.toDataURL();
+  }
+  if (!navigator.onLine || !signatureMatchesProfile() || String(formData.nik || '') !== String(mySavedSignature.nik) || normalizeP5MIdentity(formData.nama) !== normalizeP5MIdentity(mySavedSignature.nama)) {
+    clearSavedSignatureSession('error');
+    Swal.fire('TTD belum terverifikasi', 'Gunakan TTD manual atau muat ulang aplikasi saat online.', 'warning');
+    return null;
+  }
+  const authId = currentAuthUserId;
+  const revision = mySavedSignature.revision;
+  try {
+    const data = await signatureApi({ action:'use_my_saved_signature', form_type:kind, confirmed:true, revision, nama:formData.nama, nik:formData.nik });
+    if (currentAuthUserId !== authId || currentUserRole !== 'karyawan' || !consent.checked || !signatureMatchesProfile() || mySavedSignature.revision !== revision
+      || !data.has_signature || data.revision !== revision || String(data.nik || '') !== String(formData.nik)
+      || normalizeP5MIdentity(data.nama) !== normalizeP5MIdentity(formData.nama)
+      || typeof data.signature_png !== 'string' || !data.signature_png.startsWith('data:image/png;base64,')) {
+      throw new Error('TTD atau identitas berubah. Konfirmasi ulang sebelum submit.');
+    }
+    return data.signature_png;
+  } catch (error) {
+    await loadMySavedSignature();
+    Swal.fire('TTD tersimpan belum bisa digunakan', error.message || 'Gunakan TTD manual atau coba lagi.', 'warning');
+    return null;
+  }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  savedSignatureKinds.forEach(kind => {
+    const confirm = document.getElementById(kind + '_saved_signature_confirm');
+    confirm?.addEventListener('change', () => syncSavedSignatureMethod(kind));
+    const form = document.getElementById(kind === 'p5m' ? 'formP5M' : 'formChecklist');
+    form?.addEventListener('reset', () => {
+      if (confirm) confirm.checked = false;
+      syncSavedSignatureMethod(kind);
+    });
+  });
+  window.addEventListener('offline', () => clearSavedSignatureSession());
+  window.addEventListener('online', () => { if (currentUserRole === 'karyawan') loadMySavedSignature(); });
+});
+
+/* Master scan TTD — Admin hanya menerima status akun dan preview file baru. */
+document.addEventListener('DOMContentLoaded', () => {
+  const form = document.getElementById('formSavedSignatureAdmin');
+  if (!form) return;
+  const select = document.getElementById('signature_employee');
+  const fileInput = document.getElementById('signature_scan_file');
+  const preview = document.getElementById('signature_admin_preview');
+  const image = document.getElementById('signature_admin_image');
+  const save = document.getElementById('signature_admin_save');
+  const remove = document.getElementById('signature_admin_remove');
+  const refresh = document.getElementById('signature_admin_refresh');
+  const status = document.getElementById('signature_employee_status');
+  const message = document.getElementById('signature_admin_message');
+  const list = document.getElementById('saved_signature_directory');
+  const count = document.getElementById('saved_signature_count');
+  let rows = [], pendingPng = '', busy = false, loading = false, ready = false, fileGeneration = 0;
+  const chosen = () => rows.find(row => row.account_status === 'linked' && row.username === select.value);
+  function showMessage(text, error = false) {
+    message.textContent = text;
+    message.classList.toggle('is-error',error);
+  }
+  function discardPreview() {
+    fileGeneration++;
+    pendingPng = '';
+    fileInput.value = '';
+    image.removeAttribute('src');
+    preview.hidden = true;
+  }
+  function controls() {
+    const selected = chosen();
+    const enabled = ready && !busy && !loading && currentUserRole === 'admin' && navigator.onLine;
+    select.disabled = !enabled;
+    fileInput.disabled = !enabled || !selected;
+    save.disabled = !enabled || !selected || !pendingPng;
+    remove.disabled = !enabled || !selected?.has_signature;
+    refresh.disabled = busy || loading;
+    status.textContent = selected ? (selected.has_signature ? 'Scan sudah tersimpan. Upload scan baru untuk mengganti.' : 'Belum ada scan TTD.') : 'Pilih akun karyawan yang sudah terverifikasi.';
+  }
+  function renderDirectory() {
+    const prior = select.value;
+    const linked = rows.filter(row => row.account_status === 'linked');
+    const saved = linked.filter(row => row.has_signature).length;
+    select.innerHTML = '<option value="">Pilih akun karyawan…</option>' + linked.map(row => '<option value="' + escapeHtml(row.username) + '">' + escapeHtml(row.nama + ' · ' + row.username + ' · ' + row.nik) + '</option>').join('');
+    if (linked.some(row => row.username === prior)) select.value = prior;
+    count.textContent = loading ? 'Memuat…' : ready ? saved + ' / ' + linked.length + ' tersimpan' : '—';
+    if (!ready) {
+      list.innerHTML = '<p class="employee-list-empty">' + (loading ? 'Memuat status akun…' : 'Status scan belum dapat dimuat. Coba Muat ulang.') + '</p>';
+    } else {
+      list.innerHTML = rows.length ? rows.map(row => {
+        const eligible = row.account_status === 'linked';
+        const label = !eligible ? (row.account_status === 'ambiguous' ? 'Perlu verifikasi akun' : 'Belum ada akun') : row.has_signature ? 'TTD tersimpan' : 'Belum ada TTD';
+        return '<div class="saved-signature-row"><strong>' + escapeHtml(row.nama || '—') + '</strong><span class="saved-signature-account">' + escapeHtml(row.username || row.nik || '—') + '</span><span class="saved-signature-state ' + (eligible && row.has_signature ? 'ready' : '') + '">' + escapeHtml(label) + '</span><button type="button" class="employee-refresh-button" data-select-signature="' + escapeHtml(row.username || '') + '"' + (eligible && !busy ? '' : ' disabled') + '><i class="bi bi-pen"></i> Kelola</button></div>';
+      }).join('') : '<p class="employee-list-empty">Belum ada karyawan.</p>';
+    }
+    controls();
+  }
+  window.loadAdminSignatureDirectory = async () => {
+    if (currentUserRole !== 'admin' || loading) return;
+    discardPreview();
+    ready = false;
+    if (!navigator.onLine) {
+      rows = [];
+      showMessage('Pengelolaan scan TTD membutuhkan koneksi internet.',true);
+      renderDirectory();
+      return;
+    }
+    loading = true;
+    renderDirectory();
+    try {
+      const data = await signatureApi({ action:'admin_list_saved_signatures' });
+      if (!Array.isArray(data.employees)) throw new Error('Edge Function belum mendukung daftar TTD.');
+      if (currentUserRole !== 'admin') return;
+      rows = data.employees;
+      ready = true;
+      showMessage('');
+    } catch (error) {
+      rows = [];
+      showMessage('Daftar TTD gagal dimuat. Pastikan SQL dan Edge Function terbaru sudah dipasang. ' + error.message,true);
+    } finally { loading = false; renderDirectory(); }
+  };
+
+  select.addEventListener('change', () => { discardPreview(); controls(); showMessage(''); });
+  refresh.addEventListener('click', () => window.loadAdminSignatureDirectory?.());
+  list.addEventListener('click', event => {
+    const button = event.target.closest('[data-select-signature]');
+    if (!button || button.disabled || busy || loading || !ready) return;
+    select.value = button.dataset.selectSignature;
+    discardPreview();
+    controls();
+    select.focus();
+    form.scrollIntoView({behavior:'smooth',block:'start'});
+    showMessage('');
+  });
+
+  async function normalizeScan(file) {
+    if (!file || !['image/png','image/jpeg'].includes(file.type) || file.size > 8*1024*1024) throw new Error('Pilih gambar PNG/JPG maksimal 8 MB.');
+    const url = URL.createObjectURL(file);
+    try {
+      const img = await new Promise((resolve,reject) => {
+        const instance = new Image();
+        instance.onload = () => resolve(instance);
+        instance.onerror = () => reject(new Error('File scan tidak bisa dibaca.'));
+        instance.src = url;
+      });
+      if (!img.naturalWidth || !img.naturalHeight) throw new Error('Dimensi gambar tidak valid.');
+      let scale = Math.min(1, 1200/img.naturalWidth, 800/img.naturalHeight);
+      const canvas = document.createElement('canvas');
+      for (let attempt=0; attempt<6; attempt++) {
+        canvas.width = Math.max(1, Math.round(img.naturalWidth*scale));
+        canvas.height = Math.max(1, Math.round(img.naturalHeight*scale));
+        const context = canvas.getContext('2d');
+        context.fillStyle = '#fff'; context.fillRect(0,0,canvas.width,canvas.height);
+        context.drawImage(img,0,0,canvas.width,canvas.height);
+        const png = canvas.toDataURL('image/png');
+        if (png.length <= 850000 && png.startsWith('data:image/png;base64,')) return png;
+        scale *= .75;
+      }
+      throw new Error('Scan terlalu besar setelah kompresi. Coba file yang lebih kecil.');
+    } finally { URL.revokeObjectURL(url); }
+  }
+  fileInput.addEventListener('change', async () => {
+    const file = fileInput.files?.[0];
+    const target = select.value;
+    discardPreview();
+    const generation = fileGeneration;
+    controls();
+    if (!file || !chosen()) return;
+    try {
+      showMessage('Menyiapkan preview scan…');
+      const png = await normalizeScan(file);
+      if (generation !== fileGeneration || target !== select.value || !chosen()) return;
+      pendingPng = png;
+      image.src = png;
+      preview.hidden = false;
+      showMessage('Periksa preview dan nama pemilik sebelum menyimpan.');
+    } catch (error) {
+      if (generation === fileGeneration) showMessage(error.message,true);
+    } finally { controls(); }
+  });
+  async function changeSignature(operation) {
+    if (busy || loading || !ready || currentUserRole !== 'admin' || !navigator.onLine) return;
+    const employee = chosen();
+    if (!employee || (operation === 'save' ? !pendingPng : !employee.has_signature)) return;
+    const png = pendingPng;
+    busy = true;
+    controls();
+    try {
+      const result = await Swal.fire({
+        title:operation === 'save' ? 'Simpan scan TTD?' : 'Hapus scan TTD?',
+        text:employee.nama + ' · ' + employee.username + ' · NIK ' + employee.nik + (operation === 'save' ? '. Pastikan scan benar milik karyawan ini dan penggunaannya telah disetujui oleh pemilik.' : '. Riwayat formulir yang telah disubmit tidak diubah.'),
+        icon:'warning', showCancelButton:true, cancelButtonText:'Batal', confirmButtonText:operation === 'save' ? 'Ya, simpan scan' : 'Ya, hapus scan'
+      });
+      if (!result.isConfirmed) return;
+      const data = await signatureApi({
+        action:operation === 'save' ? 'admin_set_saved_signature' : 'admin_remove_saved_signature',
+        username:employee.username, nik:String(employee.nik), nama:employee.nama, confirmed:true,
+        expected_revision:employee.revision || null, ...(operation === 'save' ? {signature_png:png} : {})
+      });
+      if (!data.success) throw new Error('Perubahan belum berhasil.');
+      discardPreview();
+      await window.loadAdminSignatureDirectory();
+      showMessage((operation === 'save' ? 'Scan tersimpan untuk ' : 'Scan dihapus untuk ') + employee.nama + '.');
+    } catch (error) {
+      await window.loadAdminSignatureDirectory();
+      showMessage(error.message || 'Perubahan TTD gagal.',true);
+    } finally { busy = false; renderDirectory(); }
+  }
+  form.addEventListener('submit', event => { event.preventDefault(); changeSignature('save'); });
+  remove.addEventListener('click', () => changeSignature('remove'));
+  window.addEventListener('offline', () => { if (currentUserRole === 'admin') { ready = false; discardPreview(); renderDirectory(); } });
+  controls();
+});
+
 const STOCK_RESPONSIBLE_USERNAMES = new Set(['berlanoktora', 'warinurkhosin']);
 const STOCK_RESPONSIBLE_NAMES = new Set(['berlan oktora e', 'wari nur khosin']);
 function isStockInputAllowed() {
@@ -29,6 +349,8 @@ function applyAuthenticatedRole(role, name, authUser = null) {
   currentUserRole = role === 'admin' ? 'admin' : 'karyawan';
   currentUserName = name || '';
   currentUserUsername = authUser?.user_metadata?.username || '';
+  currentAuthUserId = authUser?.id || '';
+  loadMySavedSignature();
   syncStokNamaPengisi();
   syncLoggedInEmployeeIdentity();
   if (authUser?.user_metadata?.force_password_change === true) {
@@ -53,6 +375,49 @@ function applyAuthenticatedRole(role, name, authUser = null) {
     window.setTimeout(() => welcome.remove(), 320);
   }
 }
+
+/* Tombol mata: hanya mengubah tampilan password, bukan nilai input. */
+function addPasswordVisibilityToggles(root = document) {
+  root.querySelectorAll('input[type="password"]').forEach(input => {
+    if (input.parentElement.classList.contains('password-toggle-field')) return;
+
+    const field = document.createElement('div');
+    field.className = 'password-toggle-field';
+    if (input.id === 'required_new_password' || input.id === 'required_confirm_password') {
+      field.classList.add('password-toggle-field-compact');
+    }
+    input.before(field);
+    field.append(input);
+
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'password-visibility-toggle';
+    toggle.setAttribute('aria-controls', input.id);
+    const icon = document.createElement('i');
+    icon.setAttribute('aria-hidden', 'true');
+    toggle.append(icon);
+    field.append(toggle);
+
+    const fieldLabel = input.labels?.[0]?.textContent.trim().replace(/\s*\*$/, '') || input.placeholder || 'password';
+    function setVisible(visible) {
+      input.type = visible ? 'text' : 'password';
+      icon.className = visible ? 'bi bi-eye-slash' : 'bi bi-eye';
+      const label = (visible ? 'Sembunyikan ' : 'Tampilkan ') + fieldLabel.toLowerCase();
+      toggle.setAttribute('aria-label', label);
+      toggle.title = label;
+    }
+    toggle.addEventListener('click', () => {
+      if (!input.disabled) setVisible(input.type === 'password');
+    });
+    toggle.addEventListener('keydown', event => {
+      if (event.key === 'Enter' || event.key === ' ') event.stopPropagation();
+    });
+    input.form?.addEventListener('reset', () => setVisible(false));
+    setVisible(false);
+  });
+}
+
+document.addEventListener('DOMContentLoaded', () => addPasswordVisibilityToggles());
 
 function initializeLoginScreen() {
   const welcome = document.getElementById('welcome-screen');
@@ -103,12 +468,19 @@ function initializeLoginScreen() {
       employeeUsernameSelect.focus();
     } else usernameInput.focus();
   }));
-  back?.addEventListener('click', () => { form.hidden = true; picker.hidden = false; message.textContent = ''; });
+  back?.addEventListener('click', () => {
+    const passwordInput = document.getElementById('login-password');
+    if (passwordInput.type === 'text') {
+      passwordInput.parentElement.querySelector('.password-visibility-toggle')?.click();
+    }
+    form.hidden = true; picker.hidden = false; message.textContent = '';
+  });
   document.getElementById('change-password-button')?.addEventListener('click', async () => {
     if (typeof Swal === 'undefined') return window.alert('Form ganti password belum tersedia. Muat ulang aplikasi saat online.');
     const result = await Swal.fire({
       title:'Ganti Password',
       html:'<input id="change_current_password" class="swal2-input" type="password" autocomplete="current-password" placeholder="Password lama"><input id="change_new_password" class="swal2-input" type="password" autocomplete="new-password" placeholder="Password baru"><input id="change_confirm_password" class="swal2-input" type="password" autocomplete="new-password" placeholder="Ulangi password baru">',
+      didOpen:popup => addPasswordVisibilityToggles(popup),
       showCancelButton:true, confirmButtonText:'Simpan Password', cancelButtonText:'Batal', confirmButtonColor:'#c9a457',
       preConfirm:async () => {
         const currentPassword = document.getElementById('change_current_password').value;
@@ -167,11 +539,19 @@ function initializeLoginScreen() {
   });
 
   const signOutAndReload = async () => {
+    currentAuthUserId = '';
+    clearSavedSignatureSession();
     await _supa.auth.signOut();
     window.location.reload();
   };
   document.getElementById('logout-button')?.addEventListener('click', signOutAndReload);
   document.getElementById('mobile-logout-button')?.addEventListener('click', signOutAndReload);
+  _supa.auth.onAuthStateChange?.((event, session) => {
+    if (event === 'SIGNED_OUT' || (currentAuthUserId && session?.user?.id && session.user.id !== currentAuthUserId)) {
+      currentAuthUserId = '';
+      clearSavedSignatureSession();
+    }
+  });
   _supa.auth.getSession().then(({ data }) => {
     const user = data?.session?.user;
     if (user) applyAuthenticatedRole(user.app_metadata?.role, user.user_metadata?.name || user.user_metadata?.username, user);
@@ -186,65 +566,118 @@ document.addEventListener('DOMContentLoaded', () => {
   const message = document.getElementById('employee_form_message');
   const submit = document.getElementById('employee_submit');
   const list = document.getElementById('employee_admin_list');
-  let accountEmployees = [];
+  let accountStatus = 'idle';
+  let accountStatusMessage = '';
+  let adminMasterEmployees = [];
+  let accountLoadPromise = null;
+  let deletingEmployee = false;
+
   const renderEmployeeList = () => {
     const count = document.getElementById('employee_count_badge');
     if (!list || !count) return;
-    const employees = Array.isArray(masterKaryawan) ? [...masterKaryawan].sort((a,b) => (a.nama || '').localeCompare(b.nama || '', 'id')) : [];
+    const verified = accountStatus === 'ready';
+    const source = verified ? adminMasterEmployees : masterKaryawan;
+    const employees = Array.isArray(source) ? [...source].sort((a,b) => (a.nama || '').localeCompare(b.nama || '', 'id')) : [];
     count.textContent = `${employees.length} karyawan`;
+    const statusText = accountStatus === 'loading' ? 'Memuat status akun…'
+      : accountStatus === 'error' || accountStatus === 'offline' ? 'Status akun belum terverifikasi'
+      : 'Status akun belum dimuat';
+    const notice = !verified ? `<div class="employee-list-notice" role="status"><span>${escapeHtml(accountStatusMessage || statusText)}</span><button type="button" class="employee-refresh-button" data-refresh-employee ${accountStatus === 'loading' ? 'disabled' : ''}><i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Muat ulang</button></div>` : '';
     if (!employees.length) {
-      list.innerHTML = '<p class="employee-list-empty">Belum ada data karyawan yang dimuat.</p>';
+      list.innerHTML = notice + '<p class="employee-list-empty">Belum ada data karyawan yang dimuat.</p>';
       return;
     }
-    list.innerHTML = employees.map((employee, index) => {
-      const account = accountEmployees.find(item => (employee.nik && String(item.nik || '') === String(employee.nik)) || String(item.nama || '').trim().toLocaleLowerCase('id-ID') === String(employee.nama || '').trim().toLocaleLowerCase('id-ID'));
-      const username = account?.username || '';
+    list.innerHTML = notice + employees.map((employee, index) => {
+      const username = verified ? String(employee.username || '') : '';
+      const ambiguous = verified && employee.account_status === 'ambiguous';
+      const status = !verified ? statusText : ambiguous ? 'Perlu verifikasi akun' : username || 'Belum ada akun';
+      const canDelete = verified && !ambiguous && !deletingEmployee && currentUserRole === 'admin' && navigator.onLine && String(employee.nik || '').trim();
       return `<div class="employee-list-row">
         <span class="employee-list-index">${String(index + 1).padStart(2, '0')}</span>
         <strong>${escapeHtml(employee.nama || '—')}</strong>
         <span>${escapeHtml(employee.nik || '—')}</span>
         <span>${escapeHtml(employee.jabatan || '—')}</span>
-        <span class="employee-list-username">${escapeHtml(username || 'Belum ada akun')}</span>
-        ${username ? `<button type="button" class="employee-delete-button" data-delete-employee data-username="${escapeHtml(username)}" data-nik="${escapeHtml(employee.nik || '')}" data-name="${escapeHtml(employee.nama || '')}"><i class="bi bi-trash3"></i> Hapus</button>` : '<span></span>'}
+        <span class="employee-list-username">${escapeHtml(status)}</span>
+        <button type="button" class="employee-delete-button" data-delete-employee data-username="${escapeHtml(username)}" data-nik="${escapeHtml(employee.nik || '')}" data-name="${escapeHtml(employee.nama || '')}" ${canDelete ? '' : 'disabled'} aria-label="Hapus karyawan ${escapeHtml(employee.nama || '')}"><i class="bi bi-trash3" aria-hidden="true"></i> Hapus</button>
       </div>`;
     }).join('');
   };
   window.renderAdminEmployeeList = renderEmployeeList;
-
-  window.loadAdminEmployees = async () => {
-    if (currentUserRole !== 'admin' || !navigator.onLine) return;
-    const { data, error } = await _supa.functions.invoke('username-login', { body:{ action:'admin_list_employees' } });
-    if (error || !Array.isArray(data?.employees)) {
-      message.textContent = data?.error || error?.message || 'Gagal memuat akun karyawan.';
-      message.classList.add('is-error');
-      return;
-    }
-    accountEmployees = data.employees;
+  window.addEventListener('offline', () => {
+    if (currentUserRole !== 'admin') return;
+    accountStatus = 'offline';
+    accountStatusMessage = 'Tidak ada koneksi internet. Status akun dan penghapusan perlu koneksi.';
     renderEmployeeList();
+  });
+  window.addEventListener('online', () => {
+    if (document.getElementById('employees')?.classList.contains('active')) window.loadAdminEmployees?.();
+  });
+
+  window.loadAdminEmployees = () => {
+    if (currentUserRole !== 'admin') return Promise.resolve(false);
+    if (accountLoadPromise) return accountLoadPromise;
+    if (!navigator.onLine) {
+      accountStatus = 'offline';
+      accountStatusMessage = 'Tidak ada koneksi internet. Status akun dan penghapusan perlu koneksi.';
+      renderEmployeeList();
+      return Promise.resolve(false);
+    }
+    accountStatus = 'loading';
+    accountStatusMessage = 'Memuat daftar karyawan dan status akun dari server…';
+    renderEmployeeList();
+    accountLoadPromise = (async () => {
+      try {
+        const { data, error } = await _supa.functions.invoke('username-login', { body:{ action:'admin_list_employees' } });
+        if (error || !Array.isArray(data?.master_employees)) {
+          let detail = data?.error || error?.message || 'Edge Function belum mendukung daftar akun terbaru.';
+          try { const body = await error?.context?.json?.(); detail = body?.error || detail; } catch (_) {}
+          throw new Error(detail);
+        }
+        adminMasterEmployees = data.master_employees;
+        accountStatus = 'ready';
+        accountStatusMessage = '';
+        renderEmployeeList();
+        return true;
+      } catch (error) {
+        accountStatus = 'error';
+        accountStatusMessage = 'Status akun gagal dimuat. Pastikan Edge Function username-login terbaru sudah di-deploy. ' + (error?.message || '');
+        renderEmployeeList();
+        return false;
+      } finally {
+        accountLoadPromise = null;
+      }
+    })();
+    return accountLoadPromise;
   };
 
-  document.getElementById('employees-tab')?.addEventListener('shown.bs.tab', () => window.loadAdminEmployees?.());
   list?.addEventListener('click', async event => {
+    if (event.target.closest('[data-refresh-employee]')) {
+      await window.loadAdminEmployees?.();
+      return;
+    }
     const button = event.target.closest('[data-delete-employee]');
-    if (!button) return;
-    if (currentUserRole !== 'admin' || !navigator.onLine) {
-      message.textContent = 'Penghapusan akun perlu login Admin dan koneksi internet.';
+    if (!button || button.disabled || deletingEmployee) return;
+    if (currentUserRole !== 'admin' || !navigator.onLine || accountStatus !== 'ready') {
+      message.textContent = 'Penghapusan perlu login Admin, koneksi internet, dan status akun terverifikasi.';
       message.classList.add('is-error');
       return;
     }
     const { username, nik, name } = button.dataset;
-    const confirm = await Swal.fire({
-      title:'Hapus karyawan?',
-      html:`Data master <b>${escapeHtml(name)}</b> dan akun login <b>${escapeHtml(username)}</b> akan dihapus. Riwayat P5M dan Checklist yang sudah tersimpan tetap dipertahankan.`,
-      icon:'warning', showCancelButton:true, confirmButtonText:'Ya, hapus karyawan', cancelButtonText:'Batal', confirmButtonColor:'#b54836'
-    });
-    if (!confirm.isConfirmed) return;
-    button.disabled = true;
-    message.classList.remove('is-error');
-    message.textContent = `Menghapus akun ${username}…`;
+    deletingEmployee = true;
+    renderEmployeeList();
     try {
+      const confirm = await Swal.fire({
+        title:'Hapus karyawan?',
+        html:username
+          ? `Data master <b>${escapeHtml(name)}</b> (NIK: ${escapeHtml(nik)}) dan akses login <b>${escapeHtml(username)}</b> akan dihapus. Data riwayat operasional tidak dihapus oleh aplikasi.`
+          : `Data master <b>${escapeHtml(name)}</b> (NIK: ${escapeHtml(nik)}) akan dihapus. Tidak ada akun login yang terhubung. Data riwayat operasional tidak dihapus oleh aplikasi.`,
+        icon:'warning', showCancelButton:true, confirmButtonText:'Ya, hapus karyawan', cancelButtonText:'Batal', confirmButtonColor:'#b54836'
+      });
+      if (!confirm.isConfirmed) return;
+      message.classList.remove('is-error');
+      message.textContent = `Menghapus ${name}…`;
       const { data, error } = await _supa.functions.invoke('username-login', {
-        body:{ action:'admin_delete_employee', username, nik }
+        body:{ action:'admin_delete_employee', username, nik, nama:name }
       });
       if (error || !data?.success) {
         let detail = data?.error || error?.message || 'Penghapusan karyawan gagal.';
@@ -252,16 +685,22 @@ document.addEventListener('DOMContentLoaded', () => {
         throw new Error(detail);
       }
       masterKaryawan = masterKaryawan.filter(employee => String(employee.nik || '') !== String(nik));
-      accountEmployees = accountEmployees.filter(employee => String(employee.username || '').toLowerCase() !== String(username || '').toLowerCase());
+      adminMasterEmployees = adminMasterEmployees.filter(employee => String(employee.nik || '') !== String(nik));
       try { localStorage.setItem('ptgam_offline_masters', JSON.stringify({ karyawan:masterKaryawan, tools:masterTools || [] })); } catch (_) {}
       initMasterData({ karyawan:masterKaryawan, tools:masterTools || [] });
-      renderEmployeeList();
-      message.textContent = `${name} dan akun ${username} berhasil dihapus. Riwayat P5M/Checklist tetap ada.`;
+      await window.loadAdminEmployees?.();
+      message.textContent = `${name}${username ? ' dan akses login ' + username : ''} berhasil dihapus.`;
       window.loadAdminResetEmployees?.();
+      await Swal.fire({icon:'success',title:'Karyawan berhasil dihapus',text:name,confirmButtonColor:'#16845d'});
     } catch (error) {
-      message.textContent = error?.message || 'Penghapusan gagal. Periksa koneksi dan fungsi username-login.';
+      const detail = error?.message || 'Penghapusan gagal. Periksa koneksi dan fungsi username-login.';
+      message.textContent = detail;
       message.classList.add('is-error');
-      button.disabled = false;
+      await window.loadAdminEmployees?.();
+      await Swal.fire({icon:'error',title:'Penghapusan belum berhasil',text:detail});
+    } finally {
+      deletingEmployee = false;
+      renderEmployeeList();
     }
   });
 
@@ -307,7 +746,6 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       const employee = data.employee;
       masterKaryawan = [...(masterKaryawan || []), { nama:employee.nama, nik:employee.nik, jabatan:employee.jabatan }];
-      accountEmployees = [...accountEmployees, employee];
       try { localStorage.setItem('ptgam_offline_masters', JSON.stringify({ karyawan:masterKaryawan, tools:masterTools || [] })); } catch (_) {}
       initMasterData({ karyawan:masterKaryawan, tools:masterTools || [] });
       form.reset();
@@ -413,6 +851,7 @@ async function requirePasswordChange(authUser) {
   const result = await Swal.fire({
     title:'Ganti password sementara',
     html:'<p class="password-change-copy">Admin memberi lo password sementara. Buat password pribadi sekarang sebelum memakai aplikasi.</p><input id="required_new_password" class="swal2-input" type="password" autocomplete="new-password" placeholder="Password baru"><input id="required_confirm_password" class="swal2-input" type="password" autocomplete="new-password" placeholder="Ulangi password baru">',
+    didOpen:popup => addPasswordVisibilityToggles(popup),
     confirmButtonText:'Simpan password baru', allowOutsideClick:false, allowEscapeKey:false, showCancelButton:false,
     preConfirm:async () => {
       const password = document.getElementById('required_new_password').value;
@@ -1700,6 +2139,8 @@ const PTGAM_LOGO_DATA_URL = 'data:image/png;base64,' +
         if (targetPane) {
           targetPane.classList.add('show', 'active');
           if (target === '#datachecklist') loadDataChecklist();
+          if (target === '#employees') window.loadAdminEmployees?.();
+          if (target === '#saved-signatures') window.loadAdminSignatureDirectory?.();
           if (target === '#account-password') window.loadAdminResetEmployees?.();
           if (target === '#stok-gudang') {
             activateStokGudangView(this.dataset.stokView || 'dashboard');
@@ -1811,33 +2252,53 @@ const PTGAM_LOGO_DATA_URL = 'data:image/png;base64,' +
     });
   }
 
+  function normalizeP5MIdentity(value) {
+    return String(value || '').trim().toLocaleLowerCase('id-ID').replace(/\s+/g, ' ');
+  }
+
+  function isP5MForeman(employee) {
+    return normalizeP5MIdentity(employee?.jabatan).includes('foreman');
+  }
+
+  function canFillP5MMateri(employee) {
+    if (!employee) return false;
+    const nama = normalizeP5MIdentity(employee.nama);
+    const jabatan = normalizeP5MIdentity(employee.jabatan);
+    return isP5MForeman(employee)
+      || jabatan === 'junior geologist'
+      || jabatan === 'supervisor'
+      || nama === 'adi darman'
+      || nama === 'adrian fauzi';
+  }
+
   function onSelectKaryawanP5M() {
     const selectedNama = document.getElementById('p5m_nama').value;
     const emp = masterKaryawan.find(e => e.nama === selectedNama);
     const materiInput = document.getElementById('p5m_materi');
     const fotoInput = document.getElementById('p5m_foto_input');
-    if (emp) {
-      document.getElementById('p5m_nik').value = emp.nik;
-      document.getElementById('p5m_jabatan').value = emp.jabatan;
-      const isForeman = Boolean(emp.jabatan && emp.jabatan.toLowerCase().includes('foreman'));
-      materiInput.required = isForeman;
-      fotoInput.dataset.requiredForP5m = String(isForeman);
-      fotoInput.setAttribute('aria-required', String(isForeman));
-      if (isForeman) {
-        document.getElementById('group_materi').classList.remove('d-none');
-      } else {
-        document.getElementById('group_materi').classList.add('d-none');
-        // Clear foto jika bukan foreman
-        document.getElementById('p5m_foto_input').value = '';
-        document.getElementById('foto_preview_grid').innerHTML = '';
-      }
-    } else {
-      document.getElementById('p5m_nik').value = '';
-      document.getElementById('p5m_jabatan').value = '';
-      materiInput.required = false;
-      fotoInput.dataset.requiredForP5m = 'false';
-      fotoInput.setAttribute('aria-required', 'false');
-      document.getElementById('group_materi').classList.add('d-none');
+    const canFillMateri = canFillP5MMateri(emp);
+    const isForeman = isP5MForeman(emp);
+    document.getElementById('p5m_nik').value = emp?.nik || '';
+    document.getElementById('p5m_jabatan').value = emp?.jabatan || '';
+
+    // Materi bersifat opsional dan aksesnya terpisah dari kewajiban foto.
+    materiInput.required = false;
+    materiInput.disabled = !canFillMateri;
+    materiInput.setAttribute('aria-required', 'false');
+    if (!canFillMateri || materiInput.dataset.employee !== selectedNama) materiInput.value = '';
+    materiInput.dataset.employee = selectedNama;
+    document.getElementById('group_materi').classList.toggle('d-none', !canFillMateri);
+    document.getElementById('p5m_materi_section_title').textContent = isForeman ? 'Materi & Dokumentasi' : 'Materi P5M';
+
+    fotoInput.dataset.requiredForP5m = String(isForeman);
+    fotoInput.setAttribute('aria-required', String(isForeman));
+    document.getElementById('group_p5m_foto').classList.toggle('d-none', !isForeman);
+    if (!isForeman) {
+      fotoInput.value = '';
+      const grid = document.getElementById('foto_preview_grid');
+      grid.innerHTML = '';
+      grid.style.display = 'none';
+      document.getElementById('foto_drop_zone').querySelector('span').textContent = 'Klik untuk pilih foto / ambil kamera';
     }
   }
 
@@ -1901,6 +2362,7 @@ const PTGAM_LOGO_DATA_URL = 'data:image/png;base64,' +
       p5mSelect.disabled = false;
       checklistSelect.disabled = false;
       loggedInEmployeeProfile = null;
+      renderSavedSignatures();
       ['p5m_identity_notice','chk_identity_notice'].forEach(id => { const notice = document.getElementById(id); if (notice) notice.hidden = true; });
       return;
     }
@@ -1913,8 +2375,10 @@ const PTGAM_LOGO_DATA_URL = 'data:image/png;base64,' +
     if (!employee) {
       p5mSelect.value = '';
       checklistSelect.value = '';
+      onSelectKaryawanP5M();
       p5mSelect.disabled = true;
       checklistSelect.disabled = true;
+      renderSavedSignatures();
       ['p5m_identity_notice','chk_identity_notice'].forEach(id => {
         const notice = document.getElementById(id);
         if (notice) {
@@ -1931,6 +2395,7 @@ const PTGAM_LOGO_DATA_URL = 'data:image/png;base64,' +
     checklistSelect.disabled = true;
     onSelectKaryawanP5M();
     onSelectKaryawanChecklist();
+    renderSavedSignatures();
   }
 
   function toggleHealthNote() { checkObatAndHealthVisibility(); }
@@ -1956,7 +2421,6 @@ const PTGAM_LOGO_DATA_URL = 'data:image/png;base64,' +
     onSelectKaryawanP5M();
     checkObatAndHealthVisibility();
     document.getElementById('group_keluhan').classList.add('d-none');
-    document.getElementById('group_materi').classList.add('d-none');
     document.getElementById('foto_preview_grid').innerHTML = '';
     document.getElementById('foto_preview_grid').style.display = 'none';
     document.getElementById('foto_drop_zone').querySelector('span').textContent = 'Klik untuk pilih foto / ambil kamera';
@@ -1983,6 +2447,7 @@ const PTGAM_LOGO_DATA_URL = 'data:image/png;base64,' +
       this.reportValidity();
       return;
     }
+    const selectedEmployee = masterKaryawan.find(emp => emp.nama === document.getElementById('p5m_nama').value);
     const jabatan = document.getElementById('p5m_jabatan').value;
     if (!document.getElementById('p5m_nik').value.trim() || !jabatan.trim()) {
       Swal.fire('Data belum lengkap', 'Pilih nama karyawan sampai NIK dan jabatan terisi.', 'warning');
@@ -1995,10 +2460,7 @@ const PTGAM_LOGO_DATA_URL = 'data:image/png;base64,' +
       Swal.fire('Foto dokumentasi wajib', 'Foreman perlu mengunggah minimal 1 foto dokumentasi sebelum submit.', 'warning');
       return;
     }
-    if (sigPadP5M.isEmpty()) {
-      Swal.fire("Peringatan", "Harap bubuhkan tanda tangan terlebih dahulu!", "warning");
-      return;
-    }
+    if (btn.disabled) return;
     btn.disabled = true;
     btn.innerHTML = '<i class="bi bi-hourglass-split me-2"></i>Menyimpan...';
 
@@ -2022,16 +2484,23 @@ const PTGAM_LOGO_DATA_URL = 'data:image/png;base64,' +
       nama: document.getElementById('p5m_nama').value,
       nik: document.getElementById('p5m_nik').value,
       jabatan: jabatan,
-      materi: document.getElementById('p5m_materi').value,
+      materi: canFillP5MMateri(selectedEmployee) ? document.getElementById('p5m_materi').value.trim() : '',
       jamTidur: document.getElementById('p5m_jamTidur').value,
       statusKesehatan: document.getElementById('p5m_statusKesehatan').value,
       isKonsumsiObat: document.getElementById('p5m_isKonsumsiObat').value,
       rincianObat: document.getElementById('p5m_rincianObat').value,
       tindakanPengawas: document.getElementById('p5m_tindakanPengawas').value,
       catatan: document.getElementById('p5m_catatan').value,
-      signature: sigPadP5M.toDataURL(),
+      signature: '',
       fotoUrls: []
     };
+    const signature = await resolveFormSignature('p5m', sigPadP5M, formData);
+    if (!signature) {
+      btn.disabled = false;
+      btn.innerHTML = '<i class="bi bi-send-check me-2"></i>Submit P5M';
+      return;
+    }
+    formData.signature = signature;
 
     if (!navigator.onLine) {
       try {
@@ -2113,16 +2582,13 @@ const PTGAM_LOGO_DATA_URL = 'data:image/png;base64,' +
       Swal.fire('Profil karyawan belum cocok', 'Akun login belum ditemukan di master karyawan. Minta Admin menyamakan nama pada akun dan master karyawan.', 'warning');
       return;
     }
-    if (sigPadChk.isEmpty()) {
-      Swal.fire("Peringatan", "Harap bubuhkan tanda tangan terlebih dahulu!", "warning");
-      return;
-    }
     const toolSelects = document.querySelectorAll('.tool-status-item:checked');
     const toolsStatus = [];
     toolSelects.forEach(selectEl => {
       toolsStatus.push({ nama: selectEl.getAttribute('data-tool-name'), status: selectEl.value });
     });
     const btn = document.getElementById('btnSubmitChecklist');
+    if (btn.disabled) return;
     btn.disabled = true;
     btn.innerText = "Lagi menyimpan...";
     const formData = {
@@ -2134,8 +2600,15 @@ const PTGAM_LOGO_DATA_URL = 'data:image/png;base64,' +
       jabatan: document.getElementById('chk_jabatan').value,
       toolsStatus: toolsStatus,
       catatan: document.getElementById('chk_catatan').value,
-      signature: sigPadChk.toDataURL()
+      signature: ''
     };
+    const signature = await resolveFormSignature('checklist', sigPadChk, formData);
+    if (!signature) {
+      btn.disabled = false;
+      btn.innerText = 'Submit Checklist';
+      return;
+    }
+    formData.signature = signature;
     if (!navigator.onLine) {
       try {
         await queuePendingSubmission('checklist', formData, formData.offlineId);
@@ -4388,12 +4861,14 @@ async function generatePDFP5MDocument(row) {
 
   const rows = (allRows && allRows.length > 0) ? allRows : [row];
 
-  /* ---- Foreman & Materi ---- */
-  const foremanRows  = rows.filter(r => /foreman/i.test(String(r.jabatan || '')));
+  /* ---- Foreman, pembicara tambahan & materi opsional ---- */
+  const foremanRows  = rows.filter(isP5MForeman);
   const foremanNames = [...new Set(foremanRows.map(r => r.nama).filter(Boolean))];
-  const uniqueMateri = [...new Set(foremanRows.map(r => (r.materi || '').trim()).filter(Boolean))];
+  const materiRows   = rows.filter(r => canFillP5MMateri(r) && String(r.materi || '').trim());
+  const uniqueMateri = [...new Set(materiRows.map(r => String(r.materi).trim()))];
   const materiText   = uniqueMateri.length > 0 ? uniqueMateri.join('; ') : '-';
-  const pembicara    = foremanNames.length > 0 ? foremanNames.join(', ') : '-';
+  const speakerNames = [...new Set([...foremanNames, ...materiRows.map(r => r.nama).filter(Boolean)])];
+  const pembicara    = speakerNames.length > 0 ? speakerNames.join(', ') : '-';
   const hasForeman   = foremanNames.length > 0;
 
   /* ---- Helper: konversi gambar ke base64 untuk jsPDF ---- */
@@ -4517,6 +4992,7 @@ async function generatePDFP5MDocument(row) {
   const lineH  = 5.2;
 
   infoFields.forEach(f => {
+    if (y > H - 20) { doc.addPage(); y = 20; }
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.5);
     doc.setTextColor(...BLACK);
@@ -4526,8 +5002,17 @@ async function generatePDFP5MDocument(row) {
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(...BLACK);
     const lines = doc.splitTextToSize(String(f.value || '-'), colW - (valueX - margin));
-    doc.text(lines[0] || '-', valueX, y);
-    y += lineH;
+    (lines.length ? lines : ['-']).forEach((line, index) => {
+      if (y > H - 20) {
+        doc.addPage();
+        y = 20;
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(7.5);
+        doc.setTextColor(...BLACK);
+      }
+      doc.text(line, valueX, y);
+      y += lineH;
+    });
   });
   y += 2;
 
@@ -4554,6 +5039,7 @@ async function generatePDFP5MDocument(row) {
   const sigColW = cols[sigColIdx].pw;
   let rowOffset = 0;
   let tablePage = 0;
+  if (y + tHeadH + tRowH > H - 16) { doc.addPage(); y = 20; }
 
   do {
     if (tablePage > 0) {
@@ -4569,7 +5055,7 @@ async function generatePDFP5MDocument(row) {
     const pageRows = rows.slice(rowOffset, rowOffset + pageCapacity);
     const isLastTablePage = rowOffset + pageRows.length >= rows.length;
     const blankRows = isLastTablePage && rows.length <= pageCapacity
-      ? Math.max(0, Math.min(12, Math.max(rows.length, 8)) - pageRows.length)
+      ? Math.max(0, Math.min(pageCapacity, 12, Math.max(rows.length, 8)) - pageRows.length)
       : 0;
     const drawnRows = pageRows.length + blankRows;
     const tableTop = y;

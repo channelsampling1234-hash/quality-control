@@ -9,7 +9,7 @@ const corsHeaders = {
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    headers: { ...corsHeaders, 'Content-Type': 'application/json', 'Cache-Control':'no-store' },
   });
 }
 
@@ -35,6 +35,54 @@ async function findAuthUserByEmail(admin: any, email: string) {
     if (data.users.length < 1000) break;
   }
   return null;
+}
+
+// Master dan akun lama dihubungkan melalui nama, karena public.users tidak
+// menyimpan NIK. Jika relasi tidak unik, jangan izinkan penghapusan.
+function employeeNameKey(value: unknown) {
+  return String(value ?? '').trim().replace(/\s+/g, ' ').toLocaleLowerCase('id-ID');
+}
+
+async function readEmployeeDirectory(admin: any) {
+  const [accountResult, masterResult] = await Promise.all([
+    admin.from('users').select('nama, username, role, auth_user_id', { count:'exact' }).order('nama'),
+    admin.from('master_karyawan').select('nama, nik, jabatan', { count:'exact' }).order('nama'),
+  ]);
+  if (accountResult.error) throw accountResult.error;
+  if (masterResult.error) throw masterResult.error;
+  const accounts: any[] = accountResult.data || [];
+  const masters: any[] = masterResult.data || [];
+  if ((accountResult.count ?? accounts.length) > accounts.length || (masterResult.count ?? masters.length) > masters.length) {
+    throw new Error('Daftar karyawan belum lengkap. Hubungi pengelola database sebelum menghapus akun.');
+  }
+  const masterEmployees = masters.map(master => {
+    const nameKey = employeeNameKey(master.nama);
+    const matchingMasters = masters.filter(item => employeeNameKey(item.nama) === nameKey);
+    const matchingNiks = masters.filter(item => String(item.nik ?? '') === String(master.nik ?? ''));
+    const matchingAccounts = accounts.filter(item => employeeNameKey(item.nama) === nameKey);
+    const candidate = matchingAccounts[0];
+    const ambiguous = !nameKey || !String(master.nik ?? '').trim() || matchingMasters.length !== 1 || matchingNiks.length !== 1
+      || matchingAccounts.length > 1 || (candidate && (candidate.role !== 'karyawan' || !/^[A-Za-z0-9]{2,80}$/.test(String(candidate.username || ''))));
+    const account_status = ambiguous ? 'ambiguous' : candidate ? 'linked' : 'unlinked';
+    return { nama:master.nama, nik:master.nik, jabatan:master.jabatan,
+      username:account_status === 'linked' ? candidate.username : '', account_status };
+  });
+  return { accounts, masters, masterEmployees };
+}
+
+// PNG scan saja; data URI tidak boleh berisi SVG, HTML, URL eksternal, atau file besar.
+function validSignaturePng(value: unknown) {
+  if (typeof value !== 'string' || !value.startsWith('data:image/png;base64,') || value.length > 900000) return false;
+  const encoded = value.slice('data:image/png;base64,'.length);
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) return false;
+  try {
+    const bytes = atob(encoded);
+    if (bytes.length < 45 || bytes.length > 650000) return false;
+    if (![137,80,78,71,13,10,26,10].every((v,i) => bytes.charCodeAt(i) === v) || bytes.slice(12,16) !== 'IHDR') return false;
+    const uint32 = (i: number) => bytes.charCodeAt(i)*16777216 + bytes.charCodeAt(i+1)*65536 + bytes.charCodeAt(i+2)*256 + bytes.charCodeAt(i+3);
+    const width = uint32(16), height = uint32(20);
+    return width > 0 && height > 0 && width <= 1200 && height <= 800;
+  } catch (_) { return false; }
 }
 
 Deno.serve(async request => {
@@ -82,6 +130,82 @@ Deno.serve(async request => {
       if (updateError) throw updateError;
       return json({ success:true });
     }
+    if (['admin_list_saved_signatures', 'admin_set_saved_signature', 'admin_remove_saved_signature', 'get_my_saved_signature', 'use_my_saved_signature'].includes(currentAction)) {
+      const accessToken = (request.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '').trim();
+      if (!accessToken) return json({ error:'Sesi login diperlukan.' }, 401);
+      const { data: authData, error: authError } = await publicAuth.auth.getUser(accessToken);
+      const authUser = authData?.user;
+      if (authError || !authUser?.id) return json({ error:'Sesi login tidak valid.' }, 401);
+      const adminAction = currentAction.startsWith('admin_');
+      if (adminAction ? authUser.app_metadata?.role !== 'admin' : authUser.app_metadata?.role !== 'karyawan') {
+        return json({ error:adminAction ? 'ADMIN_ONLY' : 'EMPLOYEE_ONLY' }, 403);
+      }
+
+      // Gunakan direktori yang sudah ada untuk menolak identitas/NIK ambigu.
+      const { accounts, masterEmployees } = await readEmployeeDirectory(admin);
+
+      if (currentAction === 'admin_list_saved_signatures') {
+        // Daftar hanya metadata, tanpa gambar atau data URL scan.
+        const { data: statuses, error, count } = await admin.from('users')
+          .select('username,saved_signature_revision,saved_signature_updated_at', { count:'exact' }).eq('role','karyawan');
+        if (error) throw error;
+        if ((count ?? statuses?.length ?? 0) > (statuses?.length || 0)) throw new Error('Daftar status TTD belum lengkap.');
+        const employees = masterEmployees.map(master => {
+          const status = (statuses || []).find((item: any) => item.username === master.username);
+          return { ...master, has_signature:Boolean(status?.saved_signature_revision), revision:status?.saved_signature_revision || null, updated_at:status?.saved_signature_updated_at || null };
+        });
+        return json({ employees });
+      }
+
+      if (adminAction) {
+        const username = String(payload?.username || '');
+        const nik = String(payload?.nik || '');
+        const name = String(payload?.nama || '');
+        const master = masterEmployees.find(row => row.account_status === 'linked' && row.username === username && String(row.nik) === nik && employeeNameKey(row.nama) === employeeNameKey(name));
+        const account = accounts.find(row => row.role === 'karyawan' && row.username === username && employeeNameKey(row.nama) === employeeNameKey(name));
+        if (!master || !account) return json({ error:'Identitas akun tidak cocok. Muat ulang daftar.' }, 409);
+        const expectedRevision = payload?.expected_revision;
+        // Admin harus memilih target dan secara eksplisit menyetujui perubahan.
+        if (payload?.confirmed !== true) return json({ error:'Konfirmasi perubahan diperlukan.' }, 400);
+        const { data: current, error: currentError } = await admin.from('users')
+          .select('saved_signature_revision').eq('username',username).eq('role','karyawan').eq('nama',account.nama).maybeSingle();
+        if (currentError) throw currentError;
+        if (!current) return json({ error:'Akun tidak ditemukan.' }, 404);
+        if (expectedRevision !== (current.saved_signature_revision || null)) return json({ error:'Data TTD berubah. Muat ulang daftar terlebih dahulu.' }, 409);
+        let patch: Record<string, unknown>;
+        if (currentAction === 'admin_set_saved_signature') {
+          if (!validSignaturePng(payload?.signature_png)) return json({ error:'Scan harus berupa PNG valid, maksimal 650 KB setelah kompresi.' }, 400);
+          patch = { saved_signature_png:payload.signature_png, saved_signature_revision:crypto.randomUUID(), saved_signature_updated_at:new Date().toISOString() };
+        } else {
+          patch = { saved_signature_png:null, saved_signature_revision:null, saved_signature_updated_at:null };
+        }
+        let update = admin.from('users').update(patch).eq('username',username).eq('role','karyawan').eq('nama',account.nama);
+        update = account.auth_user_id ? update.eq('auth_user_id',account.auth_user_id) : update.is('auth_user_id',null);
+        update = current.saved_signature_revision ? update.eq('saved_signature_revision',current.saved_signature_revision) : update.is('saved_signature_revision',null);
+        const { data: updated, error: updateError } = await update.select('username').maybeSingle();
+        if (updateError) throw updateError;
+        if (!updated) return json({ error:'Data akun atau TTD berubah. Muat ulang daftar.' }, 409);
+        return json({ success:true });
+      }
+
+      // Identitas diambil dari token yang tervalidasi, bukan username dari request.
+      const account = accounts.find(row => row.role === 'karyawan' && row.auth_user_id === authUser.id);
+      if (!account) return json({ error:'Akun belum tertaut ke Supabase Auth. Silakan login ulang.' }, 409);
+      const master = masterEmployees.find(row => row.account_status === 'linked' && row.username === account.username);
+      if (!master) return json({ error:'Profil karyawan tidak unik atau belum cocok dengan data master.' }, 409);
+      const { data: signature, error: signatureError } = await admin.from('users')
+        .select('saved_signature_png,saved_signature_revision').eq('auth_user_id',authUser.id).eq('role','karyawan').eq('username',account.username).maybeSingle();
+      if (signatureError) throw signatureError;
+      if (!signature?.saved_signature_png || !signature?.saved_signature_revision) return json({ has_signature:false });
+      if (!validSignaturePng(signature.saved_signature_png)) return json({ error:'Scan TTD tersimpan tidak valid. Minta Admin mengunggah ulang.' }, 409);
+      if (currentAction === 'use_my_saved_signature') {
+        if (payload?.confirmed !== true || !['p5m','checklist'].includes(payload?.form_type)) return json({ error:'Konfirmasi penggunaan TTD pada formulir diperlukan.' }, 400);
+        if (payload?.revision !== signature.saved_signature_revision || String(payload?.nik || '') !== String(master.nik) || employeeNameKey(payload?.nama) !== employeeNameKey(master.nama)) {
+          return json({ error:'TTD atau identitas berubah. Muat ulang TTD lalu konfirmasi kembali.' }, 409);
+        }
+      }
+      return json({ has_signature:true, signature_png:signature.saved_signature_png, revision:signature.saved_signature_revision, username:account.username, nama:master.nama, nik:master.nik });
+    }
     if (['admin_list_employees', 'admin_reset_employee_password', 'admin_create_employee', 'admin_delete_employee'].includes(currentAction)) {
       const authorization = request.headers.get('Authorization') || '';
       const accessToken = authorization.replace(/^Bearer\s+/i, '').trim();
@@ -90,16 +214,13 @@ Deno.serve(async request => {
       if (authError || authData.user?.app_metadata?.role !== 'admin') return json({ error: 'ADMIN_ONLY' }, 403);
 
       if (currentAction === 'admin_list_employees') {
-        const { data: employees, error } = await admin.from('users')
-          .select('nama, username, auth_user_id').eq('role', 'karyawan').order('nama');
-        if (error) throw error;
-        const { data: masters, error: masterError } = await admin.from('master_karyawan').select('nama, nik, jabatan');
-        if (masterError) throw masterError;
-        const merged = (employees || []).map(employee => {
-          const master = (masters || []).find(row => String(row.nama || '').trim().toLocaleLowerCase('id-ID') === String(employee.nama || '').trim().toLocaleLowerCase('id-ID'));
-          return { nama:employee.nama, username:employee.username, nik:master?.nik || '', jabatan:master?.jabatan || '' };
+        const { accounts, masterEmployees } = await readEmployeeDirectory(admin);
+        // Pertahankan format employees untuk menu Reset Password yang sudah ada.
+        const employees = accounts.filter(account => account.role === 'karyawan' && account.username).map(account => {
+          const master = masterEmployees.find(row => row.account_status === 'linked' && row.username === account.username);
+          return { nama:account.nama, username:account.username, nik:master?.nik || '', jabatan:master?.jabatan || '' };
         });
-        return json({ employees:merged });
+        return json({ employees, master_employees:masterEmployees });
       }
 
       if (currentAction === 'admin_create_employee') {
@@ -150,35 +271,58 @@ Deno.serve(async request => {
       }
 
       if (currentAction === 'admin_delete_employee') {
-        const username = String(payload?.username || '').trim();
-        const nik = String(payload?.nik || '').trim();
-        if (!/^[A-Za-z0-9]{2,80}$/.test(username) || !nik) return json({ error:'Username dan NIK karyawan tidak valid.' }, 400);
-        const { data: employee, error: employeeError } = await admin.from('users')
-          .select('nama, username, role, auth_user_id').ilike('username', username).maybeSingle();
-        if (employeeError) throw employeeError;
-        if (!employee || String(employee.role || 'karyawan') !== 'karyawan') return json({ error:'Karyawan tidak ditemukan.' }, 404);
-        const { data: master, error: masterError } = await admin.from('master_karyawan')
-          .select('nama, nik').eq('nik', nik).maybeSingle();
-        if (masterError) throw masterError;
-        if (!master || String(master.nama || '').trim().toLocaleLowerCase('id-ID') !== String(employee.nama || '').trim().toLocaleLowerCase('id-ID')) {
-          return json({ error:'Data master karyawan tidak cocok. Muat ulang daftar lalu coba lagi.' }, 409);
+        const username = String(payload?.username || '');
+        const nik = String(payload?.nik || '');
+        const expectedName = String(payload?.nama || '');
+        if (!nik.trim() || (username && !/^[A-Za-z0-9]{2,80}$/.test(username))) {
+          return json({ error:'NIK atau username karyawan tidak valid.' }, 400);
         }
-        const email = await internalEmail(String(employee.username));
-        let authUser: any = null;
-        if (employee.auth_user_id) {
-          const { data } = await admin.auth.admin.getUserById(employee.auth_user_id);
-          authUser = data?.user || null;
+        // Baca ulang data server; jangan percaya status akun atau nama dari browser.
+        const { accounts, masterEmployees } = await readEmployeeDirectory(admin);
+        const matching = masterEmployees.filter(row => String(row.nik ?? '') === nik);
+        if (matching.length !== 1) return json({ error:'Data master karyawan tidak ditemukan atau NIK ganda. Muat ulang daftar.' }, 409);
+        const master = matching[0];
+        if (master.account_status === 'ambiguous') return json({ error:'Relasi akun karyawan tidak unik. Verifikasi nama dan NIK di Supabase sebelum menghapus.' }, 409);
+        if (expectedName && employeeNameKey(master.nama) !== employeeNameKey(expectedName)) {
+          return json({ error:'Nama karyawan berubah. Muat ulang daftar.' }, 409);
         }
-        if (!authUser) authUser = await findAuthUserByEmail(admin, email);
-        if (authUser?.id) {
-          const { error: authDeleteError } = await admin.auth.admin.deleteUser(authUser.id);
-          if (authDeleteError) throw authDeleteError;
+        if (String(master.username || '') !== username) {
+          return json({ error:'Status akun berubah. Muat ulang daftar sebelum menghapus.' }, 409);
         }
-        const { error: userDeleteError } = await admin.from('users').delete().eq('username', employee.username).eq('role', 'karyawan');
-        if (userDeleteError) throw userDeleteError;
-        const { error: masterDeleteError } = await admin.from('master_karyawan').delete().eq('nik', nik);
-        if (masterDeleteError) throw masterDeleteError;
-        return json({ success:true, nama:employee.nama, username:employee.username });
+
+        if (master.account_status === 'linked') {
+          const employee = accounts.find(row => row.role === 'karyawan' && row.username === username && employeeNameKey(row.nama) === employeeNameKey(master.nama));
+          if (!employee) return json({ error:'Akun karyawan tidak ditemukan. Muat ulang daftar.' }, 404);
+          const email = await internalEmail(username);
+          let authUser: any = null;
+          if (employee.auth_user_id) {
+            const { data, error } = await admin.auth.admin.getUserById(employee.auth_user_id);
+            if (error && error.status !== 404 && error.code !== 'user_not_found') throw error;
+            authUser = data?.user || null;
+          }
+          if (!authUser) authUser = await findAuthUserByEmail(admin, email);
+          if (authUser?.id) {
+            if (authUser.app_metadata?.role !== 'karyawan' || String(authUser.email || '').toLowerCase() !== email.toLowerCase()) {
+              return json({ error:'Identitas Supabase Auth tidak cocok. Penghapusan dihentikan untuk melindungi akun lain.' }, 409);
+            }
+            const { error: authDeleteError } = await admin.auth.admin.deleteUser(authUser.id);
+            if (authDeleteError) throw authDeleteError;
+          }
+          const { data: deletedAccount, error: userDeleteError } = await admin.from('users').delete()
+            .eq('username', employee.username).eq('role', 'karyawan').eq('nama', employee.nama).select('username').maybeSingle();
+          if (userDeleteError || !deletedAccount) {
+            throw new Error('Akses Auth mungkin sudah dihapus, tetapi baris akun belum berhasil dihapus. Muat ulang dan periksa tabel users. ' + (userDeleteError?.message || ''));
+          }
+        }
+
+        // Master tanpa akun juga boleh dihapus. Tidak ada perintah penghapusan
+        // ke tabel riwayat P5M, checklist, maupun stok.
+        const { data: deletedMaster, error: masterDeleteError } = await admin.from('master_karyawan').delete()
+          .eq('nik', master.nik).eq('nama', master.nama).select('nik').maybeSingle();
+        if (masterDeleteError || !deletedMaster) {
+          throw new Error('Data master belum berhasil dihapus. Muat ulang dan periksa relasi database. ' + (masterDeleteError?.message || ''));
+        }
+        return json({ success:true, nama:master.nama, username });
       }
 
       const username = String(payload?.username || '').trim();
@@ -298,6 +442,12 @@ Deno.serve(async request => {
       name: displayName,
     });
   } catch (error) {
+    // Jangan catat payload, data URI, atau detail baris scan dalam log.
+    const signatureAction = ['admin_list_saved_signatures','admin_set_saved_signature','admin_remove_saved_signature','get_my_saved_signature','use_my_saved_signature'].includes(currentAction);
+    if (signatureAction) {
+      console.error('username-login: signature operation failed', currentAction, (error as any)?.code || 'ERROR');
+      return json({ error: (error as any)?.message || 'Proses TTD gagal.' }, 500);
+    }
     console.error('username-login:', error);
     if (currentAction.startsWith('admin_')) return json({ error: error instanceof Error ? error.message : 'Proses reset akun gagal.' }, 500);
     return json({ error: 'Login belum dapat diproses. Periksa konfigurasi database dan Edge Function.' }, 500);

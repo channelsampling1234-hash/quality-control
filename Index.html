@@ -180,6 +180,10 @@
           <i class="bi bi-box-seam"></i>
           Tambah Barang
         </button>
+        <button class="nav-item" id="saved-signatures-tab" data-bs-toggle="pill" data-bs-target="#saved-signatures" type="button" role="tab">
+          <i class="bi bi-pen"></i>
+          Master Tanda Tangan
+        </button>
         <button class="nav-item" id="account-password-tab" data-bs-toggle="pill" data-bs-target="#account-password" type="button" role="tab">
           <i class="bi bi-key"></i>
           Reset Password
@@ -266,19 +270,19 @@
                   </div>
                 </div>
 
-                <!-- Materi P5M (Foreman only) -->
+                <!-- Materi P5M opsional; dokumentasi tetap khusus Foreman -->
                 <div class="d-none" id="group_materi">
                   <div class="form-divider"></div>
                   <div class="form-section">
-                    <div class="form-section-label" style="color:var(--emerald);"><i class="bi bi-journal-text me-1"></i>Materi & Dokumentasi <span style="font-size:0.6rem;opacity:0.7;margin-left:6px;">KHUSUS FOREMAN</span></div>
+                    <div class="form-section-label" style="color:var(--emerald);"><i class="bi bi-journal-text me-1"></i><span id="p5m_materi_section_title">Materi P5M</span></div>
 
                     <div class="mb-3">
-                      <label class="form-label-premium">Materi P5M <span style="color:#b23b2d;">*</span></label>
+                      <label class="form-label-premium" for="p5m_materi">Materi P5M <span style="font-size:0.6rem;opacity:0.7;margin-left:6px;">Opsional</span></label>
                       <textarea class="form-control-premium" id="p5m_materi" rows="2" placeholder="Masukkan topik / materi pembicaraan..."></textarea>
                     </div>
 
-                    <!-- Foto Dokumentasi -->
-                    <div class="mb-3">
+                    <!-- Foto Dokumentasi (khusus Foreman) -->
+                    <div class="mb-3 d-none" id="group_p5m_foto">
                       <label class="form-label-premium">
                         <i class="bi bi-camera me-1" style="color:var(--emerald);"></i>Foto Dokumentasi
                         <span style="font-size:0.6rem;opacity:0.7;margin-left:6px;">Wajib untuk Foreman · maks. 5 foto</span>
@@ -287,7 +291,7 @@
                         <i class="bi bi-cloud-upload" style="font-size:1.6rem;color:var(--gold-border);display:block;margin-bottom:8px;"></i>
                         <span style="font-family:'Outfit',sans-serif;font-size:0.75rem;color:var(--text-muted);">Klik untuk pilih foto / ambil kamera</span>
                       </div>
-                      <input type="file" id="p5m_foto_input" accept="image/*" multiple capture="environment" style="display:none;" onchange="previewFoto(this)">
+                      <input type="file" id="p5m_foto_input" accept="image/*" multiple style="display:none;" onchange="previewFoto(this)">
                       <!-- Preview Grid -->
                       <div id="foto_preview_grid" style="margin-top:12px;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:8px;"></div>
                     </div>
@@ -346,13 +350,23 @@
 
                   <div class="mb-4">
                     <label class="form-label-premium">Tanda Tangan Digital <span style="color:#b23b2d;">*</span></label>
-                    <div class="signature-wrapper">
-                      <canvas id="pad_p5m" class="signature-pad"></canvas>
-                      <div class="signature-hint">Tanda tangan di sini</div>
+                    <div class="saved-signature-panel" id="p5m_saved_signature_panel" hidden>
+                      <div class="saved-signature-header"><i class="bi bi-pen"></i> TTD tersimpan milik akun ini</div>
+                      <p class="saved-signature-message" id="p5m_saved_signature_message" role="status">Memuat TTD…</p>
+                      <div class="saved-signature-preview" id="p5m_saved_signature_preview" hidden>
+                        <img id="p5m_saved_signature_image" alt="Preview tanda tangan tersimpan">
+                        <label class="saved-signature-consent"><input type="checkbox" id="p5m_saved_signature_confirm"> <span>Saya setuju menggunakan tanda tangan tersimpan milik saya untuk formulir ini.</span></label>
+                      </div>
                     </div>
-                    <button type="button" class="btn-clear-sig" onclick="clearSignature('pad_p5m')">
-                      <i class="bi bi-eraser"></i> Bersihkan TTD
-                    </button>
+                    <div id="p5m_manual_signature">
+                      <div class="signature-wrapper">
+                        <canvas id="pad_p5m" class="signature-pad"></canvas>
+                        <div class="signature-hint">Tanda tangan di sini</div>
+                      </div>
+                      <button type="button" class="btn-clear-sig" onclick="clearSignature('pad_p5m')">
+                        <i class="bi bi-eraser"></i> Bersihkan TTD Manual
+                      </button>
+                    </div>
                   </div>
 
                   <button type="submit" class="btn-submit-premium btn-p5m-premium" id="btnSubmitP5M">
@@ -448,13 +462,23 @@
 
                   <div class="mb-4">
                     <label class="form-label-premium">Tanda Tangan Digital Pemeriksa</label>
-                    <div class="signature-wrapper">
-                      <canvas id="pad_chk" class="signature-pad"></canvas>
-                      <div class="signature-hint">Tanda tangan di sini</div>
+                    <div class="saved-signature-panel" id="checklist_saved_signature_panel" hidden>
+                      <div class="saved-signature-header"><i class="bi bi-pen"></i> TTD tersimpan milik akun ini</div>
+                      <p class="saved-signature-message" id="checklist_saved_signature_message" role="status">Memuat TTD…</p>
+                      <div class="saved-signature-preview" id="checklist_saved_signature_preview" hidden>
+                        <img id="checklist_saved_signature_image" alt="Preview tanda tangan tersimpan">
+                        <label class="saved-signature-consent"><input type="checkbox" id="checklist_saved_signature_confirm"> <span>Saya setuju menggunakan tanda tangan tersimpan milik saya untuk formulir ini.</span></label>
+                      </div>
                     </div>
-                    <button type="button" class="btn-clear-sig" onclick="clearSignature('pad_chk')">
-                      <i class="bi bi-eraser"></i> Bersihkan TTD
-                    </button>
+                    <div id="checklist_manual_signature">
+                      <div class="signature-wrapper">
+                        <canvas id="pad_chk" class="signature-pad"></canvas>
+                        <div class="signature-hint">Tanda tangan di sini</div>
+                      </div>
+                      <button type="button" class="btn-clear-sig" onclick="clearSignature('pad_chk')">
+                        <i class="bi bi-eraser"></i> Bersihkan TTD Manual
+                      </button>
+                    </div>
                   </div>
 
                   <button type="submit" class="btn-submit-premium btn-chk-premium" id="btnSubmitChecklist">
@@ -846,6 +870,48 @@
           <section class="card-premium employee-list-card">
             <div class="card-header-premium"><div class="card-header-left"><i class="bi bi-boxes" style="color:var(--emerald);"></i><span class="card-header-title">Barang di Master</span></div><span id="goods_count_badge" class="badge-premium">— barang</span></div>
             <div class="table-responsive"><table class="table-data-p5m w-100"><thead><tr><th>No</th><th>Kode</th><th>Nama Barang</th><th>UOM</th><th>Harga</th></tr></thead><tbody id="goods_master_tbody"><tr><td colspan="5" class="text-center">Buka menu saat online untuk memuat barang.</td></tr></tbody></table></div>
+          </section>
+        </div>
+
+        <!-- ====== TAB ADMIN: MASTER TANDA TANGAN ====== -->
+        <div class="tab-pane fade" id="saved-signatures" role="tabpanel" aria-labelledby="saved-signatures-tab">
+          <div class="page-title">Master Tanda Tangan</div>
+          <div class="page-subtitle">Kelola scan TTD per akun karyawan</div>
+          <section class="card-premium employee-admin-card">
+            <div class="card-header-premium">
+              <div class="card-header-left"><i class="bi bi-pen" style="color:var(--emerald);font-size:1rem;"></i><span class="card-header-title">Scan Tanda Tangan Karyawan</span></div>
+              <span class="badge-premium">Admin</span>
+            </div>
+            <div class="card-body-premium">
+              <form id="formSavedSignatureAdmin" class="saved-signature-admin-form">
+                <div>
+                  <label class="form-label-premium" for="signature_employee">Pilih akun karyawan</label>
+                  <select class="form-select-premium form-control-premium" id="signature_employee" required disabled><option value="">Memuat daftar karyawan…</option></select>
+                  <p id="signature_employee_status" class="saved-signature-message" role="status"></p>
+                </div>
+                <div>
+                  <label class="form-label-premium" for="signature_scan_file">Scan baru (PNG atau JPG)</label>
+                  <input class="form-control-premium" type="file" id="signature_scan_file" accept="image/png,image/jpeg" disabled>
+                </div>
+                <div id="signature_admin_preview" class="saved-signature-admin-preview" hidden>
+                  <label class="form-label-premium">Preview scan yang akan disimpan</label>
+                  <img id="signature_admin_image" alt="Preview scan baru">
+                </div>
+                <div class="saved-signature-admin-actions">
+                  <button id="signature_admin_save" type="submit" class="btn-submit-premium btn-p5m-premium" disabled><i class="bi bi-upload"></i> Simpan Scan TTD</button>
+                  <button id="signature_admin_remove" type="button" class="employee-delete-button" disabled><i class="bi bi-trash3"></i> Hapus Scan</button>
+                  <button id="signature_admin_refresh" type="button" class="employee-refresh-button"><i class="bi bi-arrow-clockwise"></i> Muat ulang</button>
+                </div>
+                <p id="signature_admin_message" class="employee-form-message" role="status" aria-live="polite"></p>
+              </form>
+            </div>
+          </section>
+          <section class="card-premium employee-admin-card">
+            <div class="card-header-premium">
+              <div class="card-header-left"><i class="bi bi-people" style="color:var(--emerald);"></i><span class="card-header-title">Status TTD per Karyawan</span></div>
+              <span id="saved_signature_count" class="badge-premium">—</span>
+            </div>
+            <div id="saved_signature_directory" class="employee-list"><p class="employee-list-empty">Muat daftar untuk melihat status.</p></div>
           </section>
         </div>
 

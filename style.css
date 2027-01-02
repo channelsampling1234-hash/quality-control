@@ -1311,3 +1311,58 @@ textarea.form-control-premium {
 .password-change-copy { color:#66766e;font-size:.86rem;line-height:1.55; }
 #required_new_password,#required_confirm_password { box-sizing:border-box;width:100%;margin:8px 0 0; }
 @media(max-width:700px) { .password-reset-form { grid-template-columns:1fr; } .password-reset-result { grid-template-columns:1fr; } .password-reset-result code { display:block; } .password-reset-result .btn-date-picker { justify-self:start; } }
+
+
+/* Tampilkan/sembunyikan password tanpa mengubah ukuran form. */
+.password-toggle-field { position:relative;min-width:0; }
+.password-toggle-field > input { display:block;width:100%;margin:0;padding-right:44px; }
+.login-form .password-toggle-field { margin-bottom:12px; }
+.login-form .password-toggle-field > input { margin:0;padding-right:44px; }
+.password-visibility-toggle { position:absolute;top:50%;right:3px;transform:translateY(-50%);display:grid;place-items:center;width:38px;height:36px;padding:0;border:0;border-radius:8px;background:transparent;color:var(--text-muted);font-size:1.1rem;line-height:1;cursor:pointer; }
+.password-visibility-toggle:hover { color:var(--emerald);background:var(--emerald-dim); }
+.password-visibility-toggle:focus-visible { outline:2px solid var(--emerald);outline-offset:1px; }
+.password-toggle-field > input::-ms-reveal { display:none; }
+.swal2-html-container .password-toggle-field { margin:1em 2em 3px; }
+.swal2-html-container .password-toggle-field-compact { margin:8px 0 0; }
+.swal2-html-container .password-toggle-field > .swal2-input,
+.password-toggle-field > #required_new_password,
+.password-toggle-field > #required_confirm_password { box-sizing:border-box;width:100%;margin:0;padding-right:44px; }
+
+
+/* Status akun dan tombol penghapusan karyawan */
+.employee-list-notice { display:flex;align-items:center;justify-content:space-between;gap:10px;margin:4px 0 8px;padding:10px 12px;border:1px solid var(--gold-border);border-radius:9px;color:var(--text-secondary);background:#fbf9f2;font-size:.76rem; }
+.employee-refresh-button { border:1px solid var(--gold-border);border-radius:8px;padding:6px 9px;background:#fff;color:var(--gold);font-size:.72rem;font-weight:700;white-space:nowrap;cursor:pointer; }
+.employee-refresh-button:disabled,.employee-delete-button:disabled { opacity:.45;cursor:not-allowed; }
+.employee-delete-button:disabled:hover { background:#fff;border-color:rgba(181,72,54,.22); }
+.employee-list-username { overflow-wrap:anywhere; }
+@media(max-width:700px) { .employee-list-notice { align-items:flex-start;flex-direction:column; } }
+
+
+/* Scan TTD tersimpan: preview terpisah dari pad manual dan konfirmasi per formulir. */
+.saved-signature-panel[hidden],.saved-signature-preview[hidden],.saved-signature-admin-preview[hidden],#p5m_manual_signature[hidden],#checklist_manual_signature[hidden] { display:none!important; }
+.saved-signature-panel { border:1px solid var(--emerald-border);border-radius:12px;background:#f7faf8;padding:12px 14px;margin-bottom:12px; }
+.saved-signature-header { display:flex;align-items:center;gap:7px;color:var(--emerald);font-size:.84rem;font-weight:700;margin-bottom:6px; }
+.saved-signature-message { color:var(--text-secondary);font-size:.76rem;line-height:1.5;margin:5px 0; }
+.saved-signature-preview img,.saved-signature-admin-preview img { display:block;max-width:100%;width:100%;height:124px;object-fit:contain;background:#fff;border:1px solid var(--gold-border);border-radius:8px;padding:8px; }
+.saved-signature-consent { display:flex;align-items:flex-start;gap:9px;margin:10px 0 0;font-size:.8rem;font-weight:600;color:var(--text-primary);line-height:1.45;cursor:pointer; }
+.saved-signature-consent input { flex:0 0 auto;width:18px;height:18px;margin-top:1px;accent-color:var(--emerald); }
+.saved-signature-admin-form { display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;align-items:start; }
+.saved-signature-admin-form .form-control-premium { min-height:44px; }
+.saved-signature-admin-preview,.saved-signature-admin-actions { grid-column:1/-1; }
+.saved-signature-admin-preview { max-width:520px; }
+.saved-signature-admin-actions { display:flex;align-items:center;flex-wrap:wrap;gap:10px; }
+.saved-signature-admin-actions .btn-submit-premium { width:auto;min-width:180px;margin:0;padding:10px 18px; }
+.saved-signature-admin-actions .employee-delete-button,.saved-signature-admin-actions .employee-refresh-button { min-height:40px; }
+.saved-signature-row { display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr) minmax(0,.8fr) auto;gap:12px;align-items:center;padding:11px 4px;border-bottom:1px solid rgba(38,74,57,.1);font-size:.8rem;color:var(--text-secondary); }
+.saved-signature-row:last-child { border-bottom:0; }
+.saved-signature-row strong { color:var(--text-primary);overflow-wrap:anywhere; }
+.saved-signature-row .saved-signature-account { overflow-wrap:anywhere; }
+.saved-signature-state { font-size:.72rem;font-weight:650; }
+.saved-signature-state.ready { color:var(--emerald); }
+@media(max-width:700px) {
+  .saved-signature-admin-form { grid-template-columns:minmax(0,1fr); }
+  .saved-signature-admin-actions { gap:8px; }
+  .saved-signature-row { grid-template-columns:minmax(0,1fr) auto;gap:5px 10px; }
+  .saved-signature-row .saved-signature-account,.saved-signature-row .saved-signature-state { grid-column:1; }
+  .saved-signature-row button { grid-column:2;grid-row:1/4; }
+}
